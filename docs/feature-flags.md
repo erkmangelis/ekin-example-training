@@ -7,11 +7,11 @@ secrets can all set them, and a change to `appsettings.json` applies without a r
 
 ```json
 "FeatureManagement": {
-  "NoteExport": true
+  "Ai": true
 }
 ```
 
-In compose, override one with an environment variable: `FeatureManagement__NoteExport: "false"`.
+In compose, override one with an environment variable: `FeatureManagement__Ai: "false"`.
 
 ## Use a flag
 
@@ -19,7 +19,7 @@ Names live in `Infrastructure/FeatureFlags.cs`. Gate a whole endpoint, which ans
 flag is off:
 
 ```csharp
-notes.MapGet("/export", Export).WithFeatureGate(FeatureFlags.NoteExport);
+assistant.WithFeatureGate(FeatureFlags.Ai);
 ```
 
 Or branch inside a handler:
@@ -28,8 +28,8 @@ Or branch inside a handler:
 if (await features.IsEnabledAsync(FeatureFlags.NewPricing)) { ... }   // IFeatureManager features
 ```
 
-`NoteExport` is the example: an operations switch for `GET /v1/notes/export`, which streams every
-matching note. It is on; turn it off if exports ever slow the database down.
+`Ai` is the example: an operations switch for the assistant and the AI endpoints. It is on; turn it
+off if the model server is down or too slow, and the assistant answers 404 instead of timing out.
 
 ## On for some callers
 
@@ -74,5 +74,5 @@ are their roles (`FeatureFlags.UserTargetingContextAccessor`):
 ## Keep flags few and short-lived
 
 A flag is a branch to test both ways. Remove a release flag, and the code for its losing side, once
-the feature is fully on. Keep long-lived flags for operations switches like `NoteExport`, and name
+the feature is fully on. Keep long-lived flags for operations switches like `Ai`, and name
 each one in `FeatureFlags` with a comment saying what it is for and who turns it off.

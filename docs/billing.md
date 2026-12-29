@@ -4,7 +4,8 @@ Every organization is on a plan. A plan names the features it includes and the l
 the API answers **402 Payment Required** when an organization asks for something its plan does not
 allow, so a client can offer an upgrade instead of an error.
 Organizations pay for a plan through [Stripe](https://stripe.com) Checkout, and Stripe's signed
-webhooks keep each organization's subscription in step.
+webhooks keep each organization's subscription in step. Without Stripe keys the app pays through a
+simulated provider instead (see [Without Stripe](#without-stripe-the-simulated-provider)).
 
 The code is in `src/Training.Api/Features/Billing`.
 
@@ -17,9 +18,11 @@ pricing page and your code, so it changes with a release, not with a click.
 "Billing": {
   "DefaultPlan": "free",
   "Plans": {
-    "free": { "Name": "Free", "Limits": { "notes": 100, "members": 3 } },
-    "pro": { "Name": "Pro", "Features": [ "note-export" ], "Limits": { "notes": 10000, "members": 50 } },
-    "enterprise": { "Name": "Enterprise", "Features": [ "note-export" ] }
+    "free": { "Name": "Free", "Features": [ "ai" ], "Limits": { "members": 10, "courses": 3, "video-mb": 500, "questions": 50 } },
+    "team": { "Name": "Team", "MonthlyPrice": 49, "Currency": "USD", "Features": [ "ai" ], "StripePriceId": "price_…",
+              "Limits": { "members": 100, "video-mb": 20480, "questions": 2000 } },
+    "business": { "Name": "Business", "MonthlyPrice": 199, "Currency": "USD", "Features": [ "ai" ], "StripePriceId": "price_…",
+                  "Limits": { "video-mb": 204800, "questions": 20000 } }
   }
 }
 ```
@@ -27,8 +30,11 @@ pricing page and your code, so it changes with a release, not with a click.
 - A plan id is lower case with dashes. Organizations with no subscription are on `DefaultPlan`.
 - `Features` lists what a plan includes. The names are constants in `PlanFeatures`.
 - `Limits` sets a number per meter. A meter a plan does not name has no limit. The meters are
-  constants in `Meters`: `notes` counts notes created per calendar month (UTC), and `members` counts
-  the organization's members and open invitations.
+  constants in `Meters`: `questions` counts assistant questions per calendar month (UTC); `members`
+  counts the company's members and open invitations, `courses` its courses (drafts too) and
+  `video-mb` the megabytes of its uploaded files, all three counted from the data.
+- `MonthlyPrice` and `Currency` are what the pricing page shows; they are the app's own addition,
+  since Ekin's plans have no price (Stripe has it).
 - A feature or meter the code does not know stops the app at startup, so a typo cannot quietly
   give a plan everything.
 - `StripePriceId` links a plan to a recurring price in Stripe. Only plans with one can be bought.
@@ -38,10 +44,10 @@ pricing page and your code, so it changes with a release, not with a click.
 ### Gating a feature
 
 Add the feature's name to `PlanFeatures`, list it in the plans that include it, and put
-`.RequireEntitlement(PlanFeatures.X)` on the endpoint. Note export is the example:
+`.RequireEntitlement(PlanFeatures.X)` on the endpoint. The assistant is the example:
 
 ```csharp
-notes.MapGet("/export", Export).RequireEntitlement(PlanFeatures.NoteExport);
+assistant.RequireEntitlement(PlanFeatures.Ai);
 ```
 
 The endpoint must run in an organization (`RequireOrganization()`); the filter reads the plan of the
@@ -55,26 +61,29 @@ requests at the same moment cannot pass the limit together. Give the usage back 
 when the work does not happen after all:
 
 ```csharp
-if (!await entitlements.TryUseAsync(Meters.Notes, 1, cancellationToken))
+if (!await entitlements.TryUseAsync(Meters.Questions, 1, cancellationToken))
 {
-    return PlanProblems.LimitReached(Meters.Notes, (await entitlements.PlanAsync(cancellationToken)).LimitFor(Meters.Notes));
+    return CourseProblems.QuestionLimitReached((await entitlements.PlanAsync(cancellationToken)).LimitFor(Meters.Questions));
 }
 ```
 
 A limit on how many of something exist at once (like `members`) is a count, not a counter: count the
-rows and compare with `Plan.LimitFor`, as the invitation endpoints do.
+rows and compare with `Plan.LimitFor`, as the invitation endpoints do. Counting and creating are two
+steps, so two requests at the same moment can both pass: `CourseService` holds an
+`IDistributedLock` per company (`CourseLimits`, which retries it for up to ten seconds) around the count and the save of a new course, and the video upload
+accepts that two uploads at the same moment may both pass (see [findings.md](findings.md)).
 
 Both 402 answers carry the reason as extensions, so a client knows what to offer:
 
 ```json
-{ "status": 402, "title": "Plan limit reached", "meter": "notes", "limit": 100 }
-{ "status": 402, "title": "Not in your plan", "feature": "note-export" }
+{ "status": 402, "title": "Plan limit reached", "meter": "courses", "limit": 3 }
+{ "status": 402, "title": "Not in your plan", "feature": "ai" }
 ```
 
 ### Feature flags by plan
 
 The feature flag targeting context puts the organization's plan in the group `plan:<id>`, so a
-flag can be on for `plan:pro` only. See [feature-flags.md](feature-flags.md). Use this for trying
+flag can be on for `plan:team` only. See [feature-flags.md](feature-flags.md). Use this for trying
 something out; a lasting difference between plans belongs in the plan's `Features`.
 
 ## Who may do what
@@ -117,7 +126,7 @@ stripe listen --forward-to https://localhost:7080/v1/billing/webhooks/stripe
 stripe trigger customer.subscription.updated
 ```
 
-Without keys, checkout answers 503 and webhooks are refused; plans and quotas still work.
+Without keys, Ekin's checkout answers 503; this app pays through the simulated provider instead.
 
 ### How it works
 
@@ -136,6 +145,31 @@ Without keys, checkout answers 503 and webhooks are refused; plans and quotas st
 Rotate the webhook secret by adding the new one as `WebhookSecrets:1`, then removing the old one
 once Stripe signs with the new one. Pin `Billing:Stripe:ApiVersion` to the version your webhook
 endpoint uses so field names do not change under you.
+
+### Tried in Stripe test mode
+
+On 2026-12-29 the whole flow ran against a Stripe sandbox: the app created a real Checkout Session
+for the Team price (subscription mode, $49 a month, the company's id as `client_reference_id` and
+in the metadata); a subscription made with Stripe's test card stood in for paying on Stripe's page;
+a webhook with a wrong signature answered 401 and a signed `customer.subscription.created` moved
+the company to Team (`active`, provider `stripe`, the period end Stripe gave); `cancel` set
+`cancel_at_period_end` at Stripe; and `portal` returned a customer portal link. The hosted pages
+themselves were not opened, so the card form and the redirect back were not seen.
+
+## Without Stripe: the simulated provider
+
+With `Billing:Stripe:SecretKey` empty and `Billing:Simulated:Enabled` true (the default here),
+`SimulatedBilling` takes Stripe's place, so the demo and a fresh clone can try paid plans:
+
+1. `checkout` answers a URL of the web app, `/simulated-checkout?session=sim_cs_…&plan=team`, after
+   storing the session like a Stripe one (who started it, for which company and plan).
+2. That page asks for no card; its button calls `POST /v1/billing/simulated/{session}/pay`.
+3. The pay endpoint finishes only a session the caller started, once, and applies an `active`
+   subscription through the same `SubscriptionSync` a Stripe webhook uses, with provider
+   `simulated` and a month's period. Anything else answers 404.
+
+With Stripe keys set, the pay endpoint finds no simulated provider and answers 404, so the
+simulated page can never give a plan away. `SimulatedBillingTests` covers all three.
 
 ## Data
 

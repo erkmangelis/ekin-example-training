@@ -1,28 +1,24 @@
 # AI
 
-Chat and summaries from open models running on your own machine with Ollama (MIT), through
-Microsoft.Extensions.AI. No key, and no text leaves the box.
-Every call is checked against limits before it is made and recorded, with its tokens and cost,
-after it.
-With retrieval, notes are also embedded into PostgreSQL with pgvector, for finding similar notes
-and answering questions from the caller's own notes.
+The training assistant: answers from open models running on your own machine with Ollama (MIT),
+through Microsoft.Extensions.AI. No key, and no text leaves the box. Every call is checked against
+limits before it is made and recorded, with its tokens and cost, after it. Published lessons are
+embedded into PostgreSQL with pgvector, and the assistant answers a member's question from the
+nearest lessons of their own company, naming them.
 
 ```http
-POST /v1/ai/chat            { "messages": [ { "role": "user", "content": "Hello" } ] }
-POST /v1/ai/chat/stream     the same, answered as server-sent events while the model writes
-POST /v1/notes/{id}/summary
-GET  /v1/ai/usage           your tokens today and the app's spending this month, against the limits
-GET  /v1/notes/similar?q=printer toner
-POST /v1/ai/ask             { "question": "What is the guest wifi password?" }
-GET  /v1/admin/ai/usage     every model's calls, tokens and cost over a period (permission ai.manage)
-GET  /v1/admin/ai/index     how many notes the retrieval index holds and how many wait
+POST /v1/assistant/questions  { "question": "What do I do if I find a spill?" }   (X-Organization-Id: the company)
+GET  /v1/ai/usage             your tokens today and the app's spending this month, against the limits
+GET  /v1/admin/ai/usage       every model's calls, tokens and cost over a period (permission ai.manage)
+GET  /v1/admin/ai/index       how many lessons the retrieval index holds and how many wait
 POST /v1/admin/ai/index/rebuild
 ```
 
-Only signed-in users call these endpoints, because every call costs money and the limits count
-per user.
-They need the plan feature `ai` (`PlanFeatures.Ai`), which the default `pro` and `enterprise`
-plans include.
+Only signed-in members of a company ask, because every call costs money and the limits count per
+user. The plan needs the feature `ai` (`PlanFeatures.Ai`), which every plan here includes, and each
+question uses one of the plan's `questions` a month; a question the lessons do not cover is given
+back. Ekin's own chat, streaming and summary endpoints were removed with its notes example: the
+assistant is the app's only model call.
 
 ## Running it
 
@@ -78,44 +74,48 @@ normal 429; a provider that fails mid-stream ends it with an `error` event.
 
 - Callers send only `user` and `assistant` turns; the app's instructions (`Ai:SystemPrompt`, and
   `Prompts` for its own features) always come first and cannot be replaced.
-- Text from users that is not their question (a note to summarize, sources for an answer) is
+- Text from users that is not their question (the lesson excerpts an answer comes from) is
   fenced with `Prompts.Data`, and the instructions tell the model it is data. That makes prompt
-  injection harder, never impossible: a note can still talk the model into saying something odd.
+  injection harder, never impossible: a lesson can still talk the model into saying something odd.
 - So the model never gets more than the caller may see, and gets no tools. Treat its output as
   untrusted text: escape it before showing it as HTML, never run it.
 
 ## Retrieval
 
 ```text
-note saved -> AppEvents -> RetrievalIndexer  -> RetrievalSources row (pending)
-                       RetrievalIndexLoop    -> cut into chunks -> embeddings -> RetrievalChunks (vector(768))
-question   -> embedding -> nearest chunks of the caller's notes (cosine, HNSW index) -> model -> answer [1] [2]
+course published or changed -> CourseEvents -> RetrievalProjection -> a RetrievalSources row per lesson (pending)
+                       RetrievalIndexLoop -> cut into chunks -> embeddings -> RetrievalChunks (vector(768))
+question -> embedding -> nearest chunks of the company's lessons (cosine, HNSW index) -> model -> answer [1] [2]
 ```
 
-- **Embedding happens in the background.** `RetrievalIndexer` only queues the note; the indexing
-  loop embeds queued notes every `Ai:Retrieval:IndexIntervalSeconds`, retries failures
-  (`Ai:Retrieval:RetryDelaysSeconds`), and waits out a used-up limit. Saving a note never waits
-  for a model, and never fails because one is down. The note's owner is charged for its embeddings.
-- **Chunks.** Notes are cut at paragraph breaks, then sentence ends, then spaces, into chunks of at
-  most `Ai:Retrieval:ChunkCharacters` that repeat the last `ChunkOverlap` characters of the one
-  before. Each chunk is embedded with its note's title.
-- **Only the caller's notes.** Every query filters chunks by owner and organization. The HNSW index
-  finds nearest neighbours first and filters after, so each query turns on pgvector's iterative
-  scans (`hnsw.iterative_scan`) to keep searching until enough chunks pass the filter, with a wider
-  search list (`hnsw.ef_search` 100) for better recall.
-- **Answers cite their sources.** `/v1/ai/ask` gives the model the nearest `Ai:Retrieval:Sources`
-  chunks, numbered, and asks it to answer only from them and cite them like `[1]`. The response
-  lists the sources, so a client can link them. With nothing to go on, it says so without a model
-  call.
+- **Embedding happens in the background.** Publishing only queues the lessons; the indexing loop
+  embeds them every `Ai:Retrieval:IndexIntervalSeconds`, retries failures
+  (`Ai:Retrieval:RetryDelaysSeconds`), and waits out a used-up limit. Publishing never waits for a
+  model, and never fails because one is down. Taking a course back to draft, or deleting it, removes
+  its lessons from the index.
+- **Chunks.** Lessons are cut at paragraph breaks, then sentence ends, then spaces, into chunks of
+  at most `Ai:Retrieval:ChunkCharacters` that repeat the last `ChunkOverlap` characters of the one
+  before. Each chunk is embedded with its course and lesson title.
+- **Only the company's lessons.** Every query filters chunks by organization. Lessons have no owner
+  (the whole company may find them), and the assistant keeps only lessons of courses the caller may
+  take. The index lives in the main database, not the company's (see [findings.md](findings.md)).
+  The HNSW index finds nearest neighbours first and filters after, so each query turns on
+  pgvector's iterative scans (`hnsw.iterative_scan`) to keep searching until enough chunks pass the
+  filter, with a wider search list (`hnsw.ef_search` 100) for better recall.
+- **Answers cite their sources.** The assistant gives the model the nearest
+  `Training:Assistant:Sources` lessons closer than `Training:Assistant:MaxDistance`, numbered, and
+  asks it to answer only from them and cite them like `[1]`. The response lists the sources, so the
+  page links them. With nothing close enough, it says so without a model call.
 - **The database needs pgvector.** The first migration runs `CREATE EXTENSION vector`, and compose
   and the tests run an image that has it. Azure, AWS and Google's managed PostgreSQL offer the
   extension; enable it there first.
 - **Changing the embedding model** changes every vector: rebuild the index
-  (`POST /v1/admin/ai/index/rebuild`). A model with a different number of dimensions also needs
-  `RetrievalDbContext.Dimensions` and a migration.
+  (`POST /v1/admin/ai/index/rebuild`), which queues every published lesson of every company again.
+  A model with a different number of dimensions also needs `RetrievalDbContext.Dimensions` and a
+  migration.
 
-The index holds nothing that is not in the notes, so it is always safe to rebuild. When the table
-is empty at startup it fills itself (`Ai:Retrieval:IndexWhenEmpty`).
+The index holds nothing that is not in the published lessons, so it is always safe to rebuild. When
+the table is empty at startup it fills itself (`Ai:Retrieval:IndexWhenEmpty`).
 
 ## Tests
 

@@ -200,4 +200,40 @@
   <data name="VideoTypeDetail" xml:space="preserve">
     <value>Upload an MP4, MOV, WebM or MKV video.</value>
   </data>
+  <data name="ValidationCourseColor" xml:space="preserve">
+    <value>Color must be one of {0}.</value>
+  </data>
+  <data name="ValidationDuplicateLesson" xml:space="preserve">
+    <value>Two lessons have the same id.</value>
+  </data>
+  <data name="ValidationVideoOnly" xml:space="preserve">
+    <value>Only a video lesson has a video.</value>
+  </data>
+  <data name="ValidationQuizOnly" xml:space="preserve">
+    <value>Only a quiz has questions.</value>
+  </data>
+  <data name="ValidationQuestionPrompt" xml:space="preserve">
+    <value>Each question needs a prompt of up to {0} characters.</value>
+  </data>
+  <data name="ValidationQuestionOptions" xml:space="preserve">
+    <value>Each question needs 2 to {0} options of up to {1} characters.</value>
+  </data>
+  <data name="ValidationQuestionAnswer" xml:space="preserve">
+    <value>The answer must be the index of one of the options.</value>
+  </data>
+  <data name="ValidationDueDays" xml:space="preserve">
+    <value>A required course needs the days members have to finish it.</value>
+  </data>
+  <data name="DemoOnlyTitle" xml:space="preserve">
+    <value>Not in the demo</value>
+  </data>
+  <data name="DemoOnlyDetail" xml:space="preserve">
+    <value>The demo has its own sample companies and people. Sign-ups and new companies are off here.</value>
+  </data>
+  <data name="DemoFullTitle" xml:space="preserve">
+    <value>Demo full</value>
+  </data>
+  <data name="DemoFullDetail" xml:space="preserve">
+    <value>The demo is busy right now. Try again in a few minutes.</value>
+  </data>
 </root>

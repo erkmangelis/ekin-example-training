@@ -17,10 +17,13 @@ builder.AddAi();
 builder.AddGraphQLApi();
 builder.Services.AddFiles();
 builder.AddMedia();
+builder.AddDemo();
 
 var app = builder.Build();
 
 app.UseApiDefaults();
+app.UseDemoGuard();
+app.UseWebApp();
 app.MapHealthEndpoints();
 
 var api = app.NewVersionedApi();
@@ -37,6 +40,7 @@ v1.MapProfileEndpoints();
 v1.MapOrganizationEndpoints();
 v1.MapComplianceEndpoints();
 v1.MapBillingEndpoints();
+v1.MapDemoEndpoints(app.Configuration);
 
 var admin = v1.MapGroup("/admin").WithTags("Admin");
 admin.MapAuditAdminEndpoints();
@@ -53,6 +57,7 @@ app.MapMediaPlaylists();
 app.MapGraphQLApi();
 
 app.MapJobsDashboard();
+app.MapWebAppFallback();
 
 await app.PrepareDatabaseAsync();
 await app.PrepareStorageAsync();

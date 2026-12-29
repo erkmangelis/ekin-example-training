@@ -34,6 +34,26 @@ public sealed class LocalizationTests(ApiFactory api) : IAsyncLifetime
         Assert.Equal("Title alanı zorunludur.", problem.GetProperty("errors").GetProperty("Title")[0].GetString());
     }
 
+    [Fact]
+    public async Task The_course_rules_are_translated_with_their_values()
+    {
+        // .NET runs a course's own rules only once its lessons are valid, so each mistake gets a request.
+        var color = await ErrorsAsync(new { title = "Course", color = "orange" });
+        var video = await ErrorsAsync(new { title = "Course", lessons = new[] { new { kind = "Reading", title = "R", mediaId = Guid.NewGuid() } } });
+
+        Assert.Equal("Renk şunlardan biri olmalı: indigo, teal, amber, rose, sky, violet, emerald, slate.", color.GetProperty("Color")[0].GetString());
+        Assert.Equal("Yalnızca video dersinin videosu olur.", video.GetProperty("Lessons[0].MediaId")[0].GetString());
+    }
+
+    private async Task<JsonElement> ErrorsAsync(object course)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/courses") { Content = JsonContent.Create(course) };
+        request.Headers.Add("X-Organization-Id", _company.ToString());
+        request.Headers.AcceptLanguage.ParseAdd("tr");
+        var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("errors");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("de-DE")]

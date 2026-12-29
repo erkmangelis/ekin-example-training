@@ -192,4 +192,40 @@
   <data name="VideoTypeDetail" xml:space="preserve">
     <value>MP4, MOV, WebM ya da MKV bir video yükleyin.</value>
   </data>
+  <data name="ValidationCourseColor" xml:space="preserve">
+    <value>Renk şunlardan biri olmalı: {0}.</value>
+  </data>
+  <data name="ValidationDuplicateLesson" xml:space="preserve">
+    <value>İki dersin kimliği aynı.</value>
+  </data>
+  <data name="ValidationVideoOnly" xml:space="preserve">
+    <value>Yalnızca video dersinin videosu olur.</value>
+  </data>
+  <data name="ValidationQuizOnly" xml:space="preserve">
+    <value>Yalnızca sınavın soruları olur.</value>
+  </data>
+  <data name="ValidationQuestionPrompt" xml:space="preserve">
+    <value>Her sorunun en fazla {0} karakterlik bir metni olmalı.</value>
+  </data>
+  <data name="ValidationQuestionOptions" xml:space="preserve">
+    <value>Her sorunun en fazla {1} karakterlik 2 ile {0} arası seçeneği olmalı.</value>
+  </data>
+  <data name="ValidationQuestionAnswer" xml:space="preserve">
+    <value>Cevap, seçeneklerden birinin sırası olmalı.</value>
+  </data>
+  <data name="ValidationDueDays" xml:space="preserve">
+    <value>Zorunlu bir eğitim için üyelerin onu bitirmesi gereken gün sayısı gerekir.</value>
+  </data>
+  <data name="DemoOnlyTitle" xml:space="preserve">
+    <value>Demoda yok</value>
+  </data>
+  <data name="DemoOnlyDetail" xml:space="preserve">
+    <value>Demonun kendi örnek şirketleri ve kişileri var. Burada kayıt olma ve yeni şirket açma kapalı.</value>
+  </data>
+  <data name="DemoFullTitle" xml:space="preserve">
+    <value>Demo dolu</value>
+  </data>
+  <data name="DemoFullDetail" xml:space="preserve">
+    <value>Demo şu anda yoğun. Birkaç dakika sonra yeniden deneyin.</value>
+  </data>
 </root>

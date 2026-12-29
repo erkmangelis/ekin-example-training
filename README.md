@@ -1,6 +1,64 @@
-# Training
+# Company training: an Ekin example
 
-An HTTP API on .NET 10, generated from the `ek-api` template (see `template-origin.json`).
+Training for companies, built with [Ekin](https://getekin.dev) 1.5.0 as an example and a lab test of
+the template. Owners and admins make courses of video, reading and quiz lessons, publish them, and
+make some required with days to finish; everyone in the company takes them, asks an assistant that
+answers from the company's own lessons, and the team report shows who is behind. Each company has a
+PostgreSQL database of its own, and pays for a plan through Stripe (or a simulated provider without
+keys). The companies, people and lessons are made up.
+
+What it had to do: [docs/needs.md](docs/needs.md). What fit in Ekin and what did not:
+[docs/findings.md](docs/findings.md).
+
+![My training, for a member of a sample company](docs/screenshots/my-training.png)
+
+## Try it
+
+With [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, from this folder:
+
+```bash
+docker compose -f compose.demo.yaml up --build
+```
+
+Open <http://localhost:8080>. The first build takes a few minutes, and the first start downloads two
+open models (about 2.8 GB) for the assistant. Every browser tab gets both sample companies of its
+own, Larkspur Logistics and Juniper Dental Clinics, each in a new database, with their people,
+courses, videos and progress. Pick who you want to be: Maya owns Larkspur and sees the course editor,
+the team report and the plan; Priya is a member of both companies and switches between them at the
+top. Take a quiz, ask the assistant, make a course required, move to a paid plan on the simulated
+checkout. Required-course emails land in Mailpit at <http://localhost:8025>. Close the tab to start
+fresh; a visit is erased after two hours by the app's own data deletion. Stop with `Ctrl+C`; nothing
+is kept but the models. Port taken? `DEMO_PORT=8090 DEMO_STORAGE_PORT=9010 docker compose -f compose.demo.yaml up --build`.
+
+| | |
+| --- | --- |
+| ![A video lesson](docs/screenshots/video-lesson.png) | ![A graded quiz](docs/screenshots/quiz.png) |
+| ![The assistant](docs/screenshots/assistant.png) | ![Team progress](docs/screenshots/team-progress.png) |
+| ![The course editor](docs/screenshots/editor.png) | ![Plans](docs/screenshots/plan.png) |
+
+## What is in it
+
+- **Courses** (`src/Training.Domain/Courses`, `src/Training.Application/Courses`,
+  `src/Training.Infrastructure/Courses`, `src/Training.Api/Features/Courses`): a course is one Marten
+  JSON document in the company's database; progress is EF Core rows next to it. Quizzes are graded on
+  the server, and members never get the answers. A course can be published only when every lesson has
+  its content (`CourseRules.PublishProblems`).
+- **Required training**: owners and admins make a course required with days to finish; everyone gets
+  an email once (a Hangfire job), and the course is overdue for whoever has not finished in time.
+- **Videos**: uploaded through Ekin's file checks, converted by FFmpeg in jobs, played as MP4 from
+  signed storage links; a lesson's video must be ready before the course can be published.
+- **Assistant** (`POST /v1/assistant/questions`): published lessons are embedded into pgvector in the
+  background; an answer uses only the company's lessons a member may take, names them, and counts
+  against the plan's questions a month (given back when nothing was found).
+- **GraphQL** (`/graphql`): the catalogue with the caller's progress, their learning and the team
+  report for owners and admins.
+- **Plans** (`Billing:Plans`): free, team ($49) and business ($199), limiting people, courses, video
+  storage and questions. Owners pay through Stripe Checkout, or the simulated provider when
+  `Billing:Stripe:SecretKey` is empty.
+- **Web app** (`web/`): React, Vite and TypeScript, built into the API's `wwwroot`.
+- **Demo** (`src/Training.Api/Demo/`): the per-visitor companies, off unless `Demo:Enabled` is true.
+
+The rest of this file is Ekin's guide to the generated API, kept as it applies to this app.
 
 ## Run it
 
@@ -71,7 +129,7 @@ Outside Development the app needs `DataProtection:Certificate`
 (`bash scripts/dataprotection-certificate.sh`). Security events go to the `Training.Security` log
 category. All of it: [docs/account-security.md](docs/account-security.md).
 
-To get a confirmed `dev@example.com` user with sample notes, set a password in user secrets before
+To get a confirmed `dev@example.com` user who owns the sample company Larkspur Logistics, set a password in user secrets before
 the first run: `dotnet user-secrets set DevelopmentSeed:UserPassword "<password>" --project src/Training.Api`.
 
 
@@ -95,7 +153,7 @@ In production, set `EMAIL_FROM` and the `SMTP_*` values in `.env`. The messages 
 
 Endpoints check permissions; roles grant them. `src/Training.Api/Features/Auth/Permissions.cs`
 lists both: `admin` can do everything, `auditor` can read everything. Admin endpoints live under
-`/v1/admin`, for example `GET /v1/admin/notes`.
+`/v1/admin`, for example `GET /v1/admin/users`.
 The roles are seeded by the migrations. Admins change a user's roles with
 `PUT /v1/admin/users/{id}/roles`; the change applies from the user's next sign-in. To make the first
 admin, add the role in the database:
@@ -115,11 +173,11 @@ creates one, and the response shows the key once:
 
 ```http
 POST /v1/api-keys
-{ "name": "Nightly export", "scopes": ["notes:read"], "expiresInDays": 90 }
+{ "name": "Nightly export", "scopes": ["files:read"], "expiresInDays": 90 }
 ```
 
 Send it as the `X-Api-Key` header. A key acts as its owner but only within its scopes
-(`notes:read`, `notes:write`), and it never reaches `/v1/api-keys` or `/v1/admin`. Only a SHA-256
+(`files:read`, `files:write`; only Ekin's file endpoints take a key), and it never reaches `/v1/api-keys` or `/v1/admin`. Only a SHA-256
 hash is stored. `POST /v1/api-keys/{id}/rotate` issues a replacement and keeps the old key working
 for `overlapHours` (default 0), and `DELETE /v1/api-keys/{id}` revokes it.
 
@@ -158,29 +216,31 @@ src/Training.Api/
   Infrastructure/Email/   email transports (SMTP, development log) and message templates
   Infrastructure/Storage/ private S3-compatible object storage and signed links
   Resources/              messages in English (Messages.resx) and Turkish (Messages.tr.resx)
-  Features/Notes/         the example feature's HTTP endpoints; its code lives in the projects below
+  Features/Courses/       courses, lessons, videos, the assistant and required-course emails: endpoints and adapters
   Features/Files/         uploads (API, signed links, tus), checks, thumbnails, downloads, cleanup
   Features/Tenancy/       organizations, memberships, invitations, settings and the request's organization
   Features/Billing/       plans, entitlements, usage counters, subscriptions and the payment provider
-  Features/GraphQL/       the GraphQL schema: note type, queries, mutations, DataLoader
-  Features/Checklists/    checklists as Marten JSON documents
-  Features/Ai/            model clients, usage limits and costs, chat, summaries, pgvector retrieval
+  Features/GraphQL/       the GraphQL schema: catalogue, my learning and the team report
+  Features/Ai/            model clients, usage limits and costs, chat, pgvector retrieval
+  Features/Media/         video and audio conversion with FFmpeg, playback links
+  Demo/                   demo-only: both sample companies per visitor
   Features/Auth/          ASP.NET Core Identity setup and email senders
   Data/                   AppDbContext, entity configuration, audit interceptor, migrations, development seed
   Features/Audit/         audit history endpoints
 src/Training.Domain/          entities and business rules; depends on nothing
-src/Training.Application/     use cases, contracts and ports (INoteStore); depends on Domain
-src/Training.Infrastructure/  adapters for the ports: EF Core and in-memory stores
+src/Training.Application/     use cases, contracts and ports (CourseService, ICourseStore); depends on Domain
+src/Training.Infrastructure/  adapters for the ports: the Marten course store and the EF Core progress store
 src/Training.Analyzers/  the project's own code rules, with code fixes in Training.Analyzers.CodeFixes
 tests/Training.Api.UnitTests/
 tests/Training.Api.IntegrationTests/
 tests/Training.Analyzers.Tests/
 tests/Training.ArchitectureTests/
 loadtest/                 k6 load test
+web/                      the web app (React, Vite, TypeScript)
 ```
 
 Add a feature by putting its entity in Domain, its contracts and ports in Application, its stores in
-Infrastructure and its endpoints under the Api's `Features/`, the way Notes is.
+Infrastructure and its endpoints under the Api's `Features/`, the way Courses is.
 
 ## Ship it
 

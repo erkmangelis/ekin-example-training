@@ -23,7 +23,7 @@ Rules for the test projects. The root `AGENTS.md` still applies.
 - Wait for background work with `Eventually.HoldsAsync`, never with `Task.Delay`.
 - Control time through `TimeProvider` (`FakeTimeProvider` in unit tests), never through the clock.
 - Every feature that touches user data gets a test proving another user cannot read or change it
-  (`NoteOwnershipTests` is the example). Sign users in with `TestUsers`.
+  (`Courses/CourseTests.cs` is the example: a member cannot edit, another company's course answers 404). Sign users in with `TestUsers`.
 - Every tenant-owned feature gets a test proving another organization cannot see it, with the same
   user in both (`Tenancy/TenantIsolationTests.cs` is the example).
 - A bug fix starts with a test that fails without the fix.

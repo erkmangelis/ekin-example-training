@@ -23,7 +23,7 @@ Every user gets a **personal organization** the first time a request needs one, 
 never has to create one first. To work in another organization, name it:
 
 ```http
-GET /v1/notes
+GET /v1/courses
 Authorization: Bearer <token>
 X-Organization-Id: 0193c7a8-5b1e-7c4d-9f2a-6e8d1b3c4a5f
 ```
@@ -59,9 +59,10 @@ People outside an organization get 404 for its organization endpoints, so ids te
   matches **nothing**, so code that forgets to name one reads no one's data rather than everyone's.
 - **Writes.** On save, a new tenant-owned row gets the current organization. A row of another
   organization, or one moved to another organization, throws instead of saving.
-- **Cache.** Note cache keys include the organization, because the cache sits in front of the filter.
+- **Cache.** Cache keys for tenant data include the organization, because the cache sits in front of
+  the filter.
 - **Jobs.** A job has no request, so its arguments carry the organization id and it calls
-  `TenantContext.Enter` before it touches data (see `ImportNotesJob`).
+  `TenantContext.Enter` before it touches data (see `RequiredCourseEmailJob`).
 - **Files.** File records are tenant-owned, so another organization's files answer 404 like any row.
 - **Idempotency keys** belong to the caller within one organization.
 - **Cross-tenant work** (cleanup, purges, platform admin lists) turns the filter off by name,
@@ -100,7 +101,7 @@ targeting group `organization:<id>`, so a flag can be on for named organizations
 
 ```json
 "FeatureManagement": {
-  "NoteExport": {
+  "Ai": {
     "EnabledFor": [
       { "Name": "Microsoft.Targeting", "Parameters": { "Audience": { "Groups": [ { "Name": "organization:0193c7a8-5b1e-7c4d-9f2a-6e8d1b3c4a5f", "RolloutPercentage": 100 } ] } } }
     ]
@@ -117,7 +118,7 @@ no database; an organization someone creates, typically a customer, gets its own
 | Database | Holds |
 | --- | --- |
 | Main (`ConnectionStrings:Default`) | accounts, roles, API keys, organizations, memberships, invitations, settings, support sessions, background jobs, and the data of personal organizations |
-| An organization's own | its notes, files, audit history and idempotency records |
+| An organization's own | its course documents (Marten, schema `documents`), lesson progress, files, audit history and idempotency records |
 
 Each organization's database has every migration the main one has, so a new tenant-owned table
 needs nothing special; the tables it does not use just stay empty. It is named after the main
@@ -139,10 +140,11 @@ database, then call `POST /v1/admin/organizations/databases/migrate` (permission
 organization's database with its applied and pending migrations. Migrations run one database after
 another; with hundreds of organizations, move this to a deployment job.
 
-**Work across organizations.** The note purge and file cleanup run once per database through
-`TenantDatabases.ForEachDatabaseAsync`, and the orphan sweep only deletes an object no database has a
-record of. `GET /v1/admin/notes` lists one database's notes: the main one, or with `organizationId`,
-that organization's. The audit history of an organization with its own database is in that database.
+**Work across organizations.** File cleanup and the course export for an account run once per database
+through `TenantDatabases.ForEachDatabaseAsync`, and the orphan sweep only deletes an object no
+database has a record of. Not everything follows the organization: retrieval chunks (with lesson
+text), media records, AI usage and billing live in their own contexts in the main database (see
+[findings.md](findings.md)). The audit history of an organization with its own database is in that database.
 
 **Backups.** Each database is backed up and restored on its own: that is the point of the model.
 `scripts/backup.sh` covers the main database; add one line per organization's database, or back up

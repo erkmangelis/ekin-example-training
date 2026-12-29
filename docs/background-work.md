@@ -36,11 +36,12 @@ A job is work that runs outside the request that asked for it: an import, a repo
 service. The app has two kinds, both in `src/Training.Api/Infrastructure/Jobs`:
 
 - **Queued jobs** implement `IJob<TArgs>` and are queued with `IJobQueue.EnqueueAsync<TJob, TArgs>(args)`.
-  `ImportNotesJob` is the example: `POST /v1/notes/imports` answers 202 with the job's id, and the job
-  creates the notes.
+  `RequiredCourseEmailJob` is the example: when an editor makes a course required, `CourseService`
+  queues it, and the job emails every member of the company. `ProcessMediaJob` converts an uploaded
+  video (see [media.md](media.md)).
 - **Recurring jobs** implement `IRecurringJob` and run on a cron schedule in UTC. Register one with
-  `services.AddRecurringJob<TJob>(name, cron)`. `PurgeDeletedNotesJob` is the example: every day at
-  03:00 it removes notes deleted more than 30 days ago.
+  `services.AddRecurringJob<TJob>(name, cron)`. `MediaCleanupJob` is the example: every hour it removes
+  the files of media deleted or abandoned before conversion.
 
 Arguments must survive a round trip through JSON: records of ids and values, with arrays rather than
 interface-typed lists. Never pass an entity or a service; look it up in the job. A job class is
@@ -48,7 +49,7 @@ resolved from a scope of its own for each run, so it can take the database conte
 service in its constructor.
 
 Change a schedule without a deploy through settings, for example
-`Jobs__Schedules__purge-deleted-notes="0 4 * * *"`. Five fields: minute, hour, day of month, month,
+`Jobs__Schedules__media-cleanup="0 4 * * *"`. Five fields: minute, hour, day of month, month,
 day of week.
 
 ### Running a job's effect once
@@ -56,18 +57,24 @@ day of week.
 Any job can run more than once: a retry after it failed half-way, a second delivery after a crash, a
 requeue. Some work is naturally safe to repeat (delete what is expired). For the rest, wrap it in
 `JobIdempotency.RunOnceAsync(jobName, key, work)` with a key that names this piece of work, the way
-`ImportNotesJob` uses the import's id:
+`RequiredCourseEmailJob` names the course, the moment it became required and the person:
 
 ```csharp
-await idempotency.RunOnceAsync(nameof(ImportNotesJob), import.ImportId.ToString(), token => ImportAsync(import, token), cancellationToken);
+await idempotency.RunOnceAsync(
+    nameof(RequiredCourseEmailJob),
+    $"{args.CourseId:N}:{args.RequiredSince.ToUnixTimeMilliseconds()}:{person.UserId}",
+    token => email.SendAsync(templates.CourseRequired(/* … */), token),
+    cancellationToken);
 ```
 
 A run with a key that already finished does nothing and returns false.
 The key and the work's database changes commit in one transaction, so a crash in the middle leaves
 neither, and the retry starts clean. Effects outside the database (an email, a payment) are not part
 of that transaction: pass the key on to the service that does them if it accepts one.
-`JobIdempotencyTests` proves that running an import twice creates its notes once, even when one was
-deleted in between.
+With database tenancy the keys live in the company's database, so a job enters the company
+(`TenantContext.Enter`) before it calls `RunOnceAsync`.
+`JobIdempotencyTests` proves that running the email job three times sends each email once, and that
+a run that throws leaves the key free for the retry.
 
 ### Retries and failed jobs
 

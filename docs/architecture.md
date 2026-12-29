@@ -10,17 +10,17 @@ Training.Api ──► Training.Infrastructure ──► Training.Application �
 
 | Project | Holds | May use |
 | --- | --- | --- |
-| `Training.Domain` | entities and the rules that belong to them (`Note`, record metadata, soft delete) | nothing but .NET |
-| `Training.Application` | contracts, use cases and **ports**: interfaces such as `INoteStore` | Domain |
-| `Training.Infrastructure` | adapters that implement the ports: `EfNoteStore`, `InMemoryNoteStore`, table mappings | Domain, Application, EF Core; never ASP.NET Core or the host |
+| `Training.Domain` | entities and the rules that belong to them (`Course`, `CourseRules`, `LessonProgress`, record metadata) | nothing but .NET |
+| `Training.Application` | contracts, use cases and **ports**: interfaces such as `ICourseStore` and `IProgressStore`, and `CourseService` | Domain |
+| `Training.Infrastructure` | adapters that implement the ports: `MartenCourseStore` (courses as documents), `EfProgressStore`, table mappings | Domain, Application, EF Core; never ASP.NET Core or the host |
 | `Training.Api` | endpoints, auth, files, jobs, `AppDbContext`, `Program.cs` | everything |
 
 The platform pieces (sign-in, files, jobs, notifications and the rest) stay in the Api project: they are
 the host's concerns, and splitting them would only move code around. The layers are for your business
 features.
 
-Storage reaches the layers through a small port: `INotesDbContext` in Infrastructure is what
-`EfNoteStore` needs (the `Notes` set and `SaveChangesAsync`), and the Api's `AppDbContext` implements it.
+Storage reaches the layers through a small port: `IProgressDbContext` in Infrastructure is what
+`EfProgressStore` needs (the `LessonProgress` set and `SaveChangesAsync`), and the Api's `AppDbContext` implements it.
 So Infrastructure never references the Api, and there is still one database, one context and one set
 of migrations.
 
@@ -29,7 +29,7 @@ of migrations.
 1. Entity and rules in `Training.Domain/<Feature>/`.
 2. Contracts and the store interface in `Training.Application/<Feature>/`.
 3. The store and the table mapping in `Training.Infrastructure/<Feature>/`; add the set to a small
-   context interface and implement it on `AppDbContext`, as `INotesDbContext` does.
+   context interface and implement it on `AppDbContext`, as `IProgressDbContext` does.
 4. Endpoints in `Training.Api/Features/<Feature>/`, registered in `Program.cs`.
 
 ## The tests that keep it that way

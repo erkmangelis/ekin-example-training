@@ -52,14 +52,15 @@ GET /v1/organizations/{id}/export
 | Entry | What |
 |---|---|
 | `organization.json` | The organization, its settings, members and invitations (never invitation tokens) |
-| `data/<Entity>.json` | Every row of every tenant-owned table, such as `data/Note.json` |
+| `data/<Entity>.json` | Every row of every tenant-owned table, such as `data/LessonProgress.json` |
+| `courses.json` | Every course document, quizzes with their answers (`CourseData`: Marten documents are not EF tables) |
 | `files/<id>` | The content of every available file; `data/StoredFile.json` has its name and type |
 | `billing.json` | The subscription and monthly usage |
 | `audit.json` | The organization's whole history, oldest first |
 
 Every user downloads what they hold with `GET /v1/me/export`: `account.json` (account, profile,
 organizations, API keys without their secrets) and, for each organization, the rows they own, such as
-`organizations/<id>/Note.json`.
+`organizations/<id>/LessonProgress.json` (their progress in that company).
 The rest of an organization's data belongs to the organization, not to them.
 
 The archive is written while it is read, so a large export never sits in memory. A new tenant-owned
@@ -106,8 +107,8 @@ and the account itself.
 If someone joined an organization it was the only owner of during the grace period, the
 longest-standing admin, or else member, becomes its owner.
 
-What stays is pseudonymous: audit entries keep the user id of who made each change, and notes the
-user wrote in an organization others use stay with that organization. Change `DataDeletion` if your
+What stays is pseudonymous: audit entries keep the user id of who made each change, and courses
+the user wrote in a company others use stay with that company. Change `DataDeletion` if your
 policy says otherwise.
 
 ## Approvals

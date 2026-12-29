@@ -5,7 +5,7 @@ A recipe for a schema change that can be deployed without downtime or data loss.
 
 1. **Change the model.** Edit the entity and its `IEntityTypeConfiguration<T>`.
 2. **Add the migration** with the command in `src/Training.Api/Data/AGENTS.md`, named for what it
-   does (`AddNoteTags`, not `Update3`).
+   does (`AddCourseCertificates`, not `Update3`).
 3. **Read it.** Check the generated `Up` and `Down`:
    - a rename must be a rename, not a drop and an add;
    - a new column on an existing table is nullable or has a default;
