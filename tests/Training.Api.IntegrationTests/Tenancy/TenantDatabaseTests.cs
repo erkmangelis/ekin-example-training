@@ -126,6 +126,31 @@ public sealed class TenantDatabaseTests(ApiFactory api)
         alice.Client.Dispose();
     }
 
+    [Fact]
+    public async Task Work_that_entered_an_erased_company_does_not_bring_its_database_back()
+    {
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+        var course = await alice.Client.PublishedCourseAsync(company, "Erased");
+
+        // A job enters the company, then the company is erased before it reads its course. The job runs
+        // in another instance, whose Marten has not met this company yet: that is when Marten creates
+        // a missing database.
+        await using var other = api.WithWebHostBuilder(_ => { });
+        await using var job = other.Services.CreateAsyncScope();
+        job.ServiceProvider.GetRequiredService<TenantContext>().Enter(company);
+        var databases = job.ServiceProvider.GetRequiredService<TenantDatabases>();
+        var name = (await databases.ForOrganizationAsync(company, Token)).Name!;
+        await using (var erasing = api.Services.CreateAsyncScope())
+        {
+            await erasing.ServiceProvider.GetRequiredService<DataDeletion>().EraseOrganizationAsync(company, Token);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => job.ServiceProvider.GetRequiredService<ICourseStore>().FindAsync(course.Id, Token));
+        Assert.False(await databases.ExistsAsync(new TenantDatabase(name), Token));
+        alice.Client.Dispose();
+    }
+
     private static async Task<long> CountAsync(TenantDatabases databases, TenantDatabase database, string table) =>
         (long)(await ScalarAsync(databases, database, $"SELECT count(*) FROM {table}"))!;
 

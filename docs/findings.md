@@ -116,6 +116,13 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
   database reads silently hit the company's database once `TenantContext.Enter` ran, and found
   nothing. The rule ("read accounts and settings before entering") is in the docs, but an exception
   would have saved time.
+- **Marten brings an erased company back.** In Marten's database-per-tenant mode, opening a session
+  for a tenant whose database is missing runs `CREATE DATABASE`. A video job that had entered a
+  company just before it was erased recreated its database, empty, after `DataDeletion` dropped it
+  (seen on CI, where conversion is slower; Marten creates it only in an instance that has not met
+  the company yet). `CompanyDocuments` now checks that the database exists
+  before a session opens (`TenantDatabaseTests` reproduces it); a smaller window remains between the
+  check and the session.
 - **A connection pool per company database.** Every company database gets its own Npgsql pool, and
   Marten opens another per tenant, so connections grow with the number of companies, not with the
   load. The test suite peaked near 240 connections on a fast machine and ran past 300 on CI. Ekin's

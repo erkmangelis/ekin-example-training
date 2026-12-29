@@ -221,6 +221,21 @@ internal sealed partial class TenantDatabases(
     /// Whether <paramref name="database"/> still exists with its tables, asked on a scope of its own.
     /// A database file that opening it made anew again holds no migrations, so it counts as gone.
     /// </summary>
+    /// <summary>Whether the server has <paramref name="database"/>, asked through the main database so nothing connects to it.</summary>
+    public async Task<bool> ExistsAsync(TenantDatabase database, CancellationToken cancellationToken)
+    {
+        if (database.Name is null)
+        {
+            return true;
+        }
+
+        await using var connection = new NpgsqlConnection(ConnectionStringFor(TenantDatabase.Main));
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @name", connection);
+        command.Parameters.AddWithValue("name", database.Name);
+        return await command.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
     private async Task<bool> StillThereAsync(TenantDatabase database, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();

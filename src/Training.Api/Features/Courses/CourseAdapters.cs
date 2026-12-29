@@ -8,13 +8,31 @@ namespace Training.Api.Features.Courses;
 /// company's own database: <see cref="CompanyFilters.RequireCompany{TBuilder}"/> answers 409 before an
 /// endpoint gets here for a personal organization, which shares the main database.
 /// </summary>
+/// <remarks>
+/// Marten's database-per-tenant mode creates a tenant's database the first time a session names it.
+/// A job that entered a company just before the company was erased would bring its database back
+/// empty, so the database must exist before a session opens (see docs/findings.md).
+/// </remarks>
 internal sealed class CompanyDocuments(ITenantContext tenant, TenantDatabases databases) : ICompanyDocuments
 {
+    private string? _checked;
+
     public async ValueTask<string> TenantIdAsync(CancellationToken cancellationToken)
     {
         var organizationId = tenant.OrganizationId ?? throw new InvalidOperationException("Courses are read and written only inside a company.");
         var database = tenant.Database ?? await databases.ForOrganizationAsync(organizationId, cancellationToken);
-        return database.Name ?? throw new InvalidOperationException("Courses live only in a company's own database.");
+        var name = database.Name ?? throw new InvalidOperationException("Courses live only in a company's own database.");
+        if (_checked != name)
+        {
+            if (!await databases.ExistsAsync(database, cancellationToken))
+            {
+                throw new InvalidOperationException("The company's database is gone: the company was erased.");
+            }
+
+            _checked = name;
+        }
+
+        return name;
     }
 }
 
