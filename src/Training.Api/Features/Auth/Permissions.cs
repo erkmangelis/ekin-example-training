@@ -22,7 +22,6 @@ internal static class Permissions
 {
     public const string ClaimType = "permission";
 
-    public const string NotesReadAll = "notes.read.all";
     public const string AuditRead = "audit.read";
     public const string OrganizationsRead = "organizations.read";
 
@@ -52,7 +51,6 @@ internal static class Permissions
     {
         [Roles.Admin] =
         [
-            NotesReadAll,
             AuditRead,
             OrganizationsRead,
             OrganizationsManage,
@@ -65,7 +63,7 @@ internal static class Permissions
             JobsManage,
             AiManage,
         ],
-        [Roles.Auditor] = [NotesReadAll, AuditRead, OrganizationsRead, UsersRead],
+        [Roles.Auditor] = [AuditRead, OrganizationsRead, UsersRead],
     };
 
     /// <summary>Lets only callers with <paramref name="permission"/> through; others get 403, or 401 when signed out.</summary>

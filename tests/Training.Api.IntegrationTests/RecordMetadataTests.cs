@@ -7,22 +7,21 @@ namespace Training.Api.IntegrationTests;
 public sealed class RecordMetadataTests(ApiFactory api)
 {
     [Fact]
-    public async Task Saves_record_who_created_and_who_last_changed_a_note()
+    public async Task Saves_record_who_created_and_who_last_changed_an_organization()
     {
         var user = await TestUsers.SignInNewUserAsync(api);
-        var created = await user.Client.PostAsJsonAsync("/v1/notes", new { title = $"Note {Guid.NewGuid():N}" }, TestContext.Current.CancellationToken);
-        var note = (await created.Content.ReadFromJsonAsync<NoteResponse>(TestContext.Current.CancellationToken))!;
-        await user.Client.PutAsJsonAsync($"/v1/notes/{note.Id}", new { title = note.Title, content = "Changed" }, TestContext.Current.CancellationToken);
+        var me = (await user.Client.GetFromJsonAsync<MeResponse>("/v1/me", TestContext.Current.CancellationToken))!;
+        var organization = await user.Client.CreateOrganizationAsync();
+        (await user.Client.PutAsJsonAsync($"/v1/organizations/{organization.Id}", new { name = "Renamed" }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
 
         await using var scope = api.Services.CreateAsyncScope();
-        var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notes
-            // This scope names no organization, so the tenant filter goes.
-            .IgnoreQueryFilters([TenantFilter.Name])
+        var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organizations
             .AsNoTracking()
-            .SingleAsync(row => row.Id == note.Id, TestContext.Current.CancellationToken);
+            .SingleAsync(row => row.Id == organization.Id, TestContext.Current.CancellationToken);
 
-        Assert.Equal(stored.OwnerId, stored.CreatedBy);
-        Assert.Equal(stored.OwnerId, stored.UpdatedBy);
+        Assert.Equal(me.Id, stored.CreatedBy);
+        Assert.Equal(me.Id, stored.UpdatedBy);
         Assert.True(stored.UpdatedAt > stored.CreatedAt);
+        user.Client.Dispose();
     }
 }

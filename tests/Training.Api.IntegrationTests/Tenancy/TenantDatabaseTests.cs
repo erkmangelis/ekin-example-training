@@ -31,47 +31,38 @@ public sealed class TenantDatabaseTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task An_organizations_notes_live_in_its_database_and_not_in_the_main_one()
+    public async Task A_companys_courses_and_progress_live_in_its_database_and_not_in_the_main_one()
     {
         var alice = await TestUsers.SignInNewUserAsync(api);
-        var organization = await alice.Client.CreateOrganizationAsync();
-        var note = (await (await alice.Client.PostInAsync(organization.Id, "/v1/notes", new { title = "Own database" })).Content.ReadFromJsonAsync<NoteResponse>(Token))!;
-
-        await using var main = api.Services.CreateAsyncScope();
-        var inMain = await main.ServiceProvider.GetRequiredService<AppDbContext>().Notes.IgnoreQueryFilters([TenantFilter.Name]).AnyAsync(stored => stored.Id == note.Id, Token);
-        await using var own = api.Services.CreateAsyncScope();
-        var inOwn = await own.ServiceProvider.ForOrganization(organization.Id).GetRequiredService<AppDbContext>().Notes.AnyAsync(stored => stored.Id == note.Id, Token);
-
-        Assert.False(inMain);
-        Assert.True(inOwn);
-        Assert.Equal(HttpStatusCode.OK, (await alice.Client.GetInAsync(organization.Id, $"/v1/notes/{note.Id}")).StatusCode);
-        alice.Client.Dispose();
-    }
-
-    [Fact]
-    public async Task A_personal_organization_stays_in_the_main_database()
-    {
-        var alice = await TestUsers.SignInNewUserAsync(api);
-        var note = (await (await alice.Client.PostAsJsonAsync("/v1/notes", new { title = "Personal" }, Token)).Content.ReadFromJsonAsync<NoteResponse>(Token))!;
+        var company = await alice.Client.CreateCompanyAsync();
+        var course = await alice.Client.PublishedCourseAsync(company, "Own database");
+        (await alice.Client.PostInAsync(company, $"/v1/courses/{course.Id}/lessons/{course.Lessons[0].Id}/complete", new { })).EnsureSuccessStatusCode();
 
         await using var scope = api.Services.CreateAsyncScope();
-        var inMain = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notes.IgnoreQueryFilters([TenantFilter.Name]).AnyAsync(stored => stored.Id == note.Id, Token);
+        var databases = scope.ServiceProvider.GetRequiredService<TenantDatabases>();
+        var own = new TenantDatabase((await databases.ForOrganizationAsync(company, Token)).Name);
 
-        Assert.True(inMain);
+        Assert.Equal(1L, await CountAsync(databases, own, "documents.mt_doc_course"));
+        Assert.Equal(1L, await CountAsync(databases, own, "public.\"LessonProgress\""));
+        Assert.Equal(0L, await CountAsync(databases, TenantDatabase.Main, "public.\"LessonProgress\""));
+        Assert.Null(await ScalarAsync(databases, TenantDatabase.Main, "SELECT to_regclass('documents.mt_doc_course')::text"));
         alice.Client.Dispose();
     }
 
     [Fact]
-    public async Task Two_organizations_with_their_own_databases_never_see_each_others_notes()
+    public async Task A_personal_organization_has_no_database_and_no_training()
     {
         var alice = await TestUsers.SignInNewUserAsync(api);
-        var first = await alice.Client.CreateOrganizationAsync();
-        var second = await alice.Client.CreateOrganizationAsync();
-        var note = (await (await alice.Client.PostInAsync(first.Id, "/v1/notes", new { title = "First's" })).Content.ReadFromJsonAsync<NoteResponse>(Token))!;
+        var personal = await alice.Client.PersonalOrganizationIdAsync();
 
-        var fromSecond = await alice.Client.GetInAsync(second.Id, $"/v1/notes/{note.Id}");
+        var courses = await alice.Client.GetInAsync(personal, "/v1/courses");
+        var created = await alice.Client.PostCourseAsync(personal, CourseClient.Course());
 
-        Assert.Equal(HttpStatusCode.NotFound, fromSecond.StatusCode);
+        await using var scope = api.Services.CreateAsyncScope();
+        Assert.Null((await scope.ServiceProvider.GetRequiredService<TenantDatabases>().ForOrganizationAsync(personal, Token)).Name);
+        Assert.Equal(HttpStatusCode.Conflict, courses.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, created.StatusCode);
+        Assert.Equal("company_required", (await created.ReadAsync<System.Text.Json.JsonElement>()).GetProperty("code").GetString());
         alice.Client.Dispose();
     }
 
@@ -84,41 +75,15 @@ public sealed class TenantDatabaseTests(ApiFactory api)
 
         var databases = await admin.Client.GetFromJsonAsync<TenantDatabaseStatus[]>("/v1/admin/organizations/databases", Token);
         var migrated = await admin.Client.PostAsync("/v1/admin/organizations/databases/migrate", null, Token);
-        var notes = await admin.Client.GetFromJsonAsync<PagedResult<AdminNoteResponse>>($"/v1/admin/notes?organizationId={organization.Id}", Token);
 
         var own = Assert.Single(databases!, status => status.OrganizationId == organization.Id);
         Assert.True(own.Applied > 0);
         Assert.Empty(own.Pending);
         Assert.Null(own.Error);
         Assert.Equal(HttpStatusCode.OK, migrated.StatusCode);
-        Assert.NotNull(notes);
         Assert.Equal(HttpStatusCode.Forbidden, (await alice.Client.GetAsync("/v1/admin/organizations/databases", Token)).StatusCode);
         alice.Client.Dispose();
         admin.Client.Dispose();
-    }
-
-    [Fact]
-    public async Task Purging_reaches_every_organizations_database()
-    {
-        var alice = await TestUsers.SignInNewUserAsync(api);
-        var organization = await alice.Client.CreateOrganizationAsync();
-        var note = (await (await alice.Client.PostInAsync(organization.Id, "/v1/notes", new { title = "Old news" })).Content.ReadFromJsonAsync<NoteResponse>(Token))!;
-        (await alice.Client.SendInAsync(organization.Id, HttpMethod.Delete, $"/v1/notes/{note.Id}")).EnsureSuccessStatusCode();
-        await using (var own = api.Services.CreateAsyncScope())
-        {
-            await own.ServiceProvider.ForOrganization(organization.Id).GetRequiredService<AppDbContext>().Notes
-                .IgnoreQueryFilters([SoftDelete.Filter])
-                .Where(stored => stored.Id == note.Id)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(stored => stored.DeletedAt, DateTimeOffset.UtcNow.AddDays(-60)), Token);
-        }
-
-        await using var scope = api.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<PurgeDeletedNotesJob>().RunAsync(Token);
-
-        await using var check = api.Services.CreateAsyncScope();
-        Assert.False(await check.ServiceProvider.ForOrganization(organization.Id).GetRequiredService<AppDbContext>().Notes
-            .IgnoreQueryFilters([SoftDelete.Filter]).AnyAsync(stored => stored.Id == note.Id, Token));
-        alice.Client.Dispose();
     }
 
     [Fact]
@@ -133,7 +98,7 @@ public sealed class TenantDatabaseTests(ApiFactory api)
         await databases.DropAsync(organization.Id, await databases.ForOrganizationAsync(organization.Id, Token), Token);
 
         var counts = await databases.ForEachDatabaseAsync(
-            (services, cancellationToken) => services.GetRequiredService<AppDbContext>().Notes.IgnoreQueryFilters([TenantFilter.Name]).CountAsync(cancellationToken),
+            (services, cancellationToken) => services.GetRequiredService<AppDbContext>().LessonProgress.IgnoreQueryFilters([TenantFilter.Name]).CountAsync(cancellationToken),
             Token);
 
         Assert.NotEmpty(counts);
@@ -157,5 +122,17 @@ public sealed class TenantDatabaseTests(ApiFactory api)
 
         await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organizations.Where(stored => stored.Id == organization.Id).ExecuteDeleteAsync(Token);
         alice.Client.Dispose();
+    }
+
+    private static async Task<long> CountAsync(TenantDatabases databases, TenantDatabase database, string table) =>
+        (long)(await ScalarAsync(databases, database, $"SELECT count(*) FROM {table}"))!;
+
+    private static async Task<object?> ScalarAsync(TenantDatabases databases, TenantDatabase database, string sql)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(databases.ConnectionStringFor(database));
+        await connection.OpenAsync(Token);
+        await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+        var value = await command.ExecuteScalarAsync(Token);
+        return value is DBNull ? null : value;
     }
 }

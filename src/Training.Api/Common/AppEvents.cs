@@ -3,16 +3,13 @@ namespace Training.Api.Common;
 /// <summary>Event types the app publishes. Clients and webhook subscribers see these names.</summary>
 internal static class AppEventTypes
 {
-    public const string NoteCreated = "note.created";
-    public const string NoteUpdated = "note.updated";
-    public const string NoteDeleted = "note.deleted";
     public const string MediaReady = "media.ready";
     public const string MediaFailed = "media.failed";
 
     /// <summary>Real-time only, while a conversion runs: not stored for webhooks.</summary>
     public const string MediaProgress = "media.progress";
 
-    public static readonly string[] All = [NoteCreated, NoteUpdated, NoteDeleted, MediaReady, MediaFailed];
+    public static readonly string[] All = [MediaReady, MediaFailed];
 }
 
 /// <summary>

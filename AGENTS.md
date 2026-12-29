@@ -15,7 +15,8 @@ template with these options:
   Requests name their organization in the `X-Organization-Id` header, or work in the caller's personal one.
 - Billing: plans with features and limits from `Billing:Plans`, paid through Stripe Checkout
   (`src/Training.Api/Features/Billing`).
-- Documents: checklists stored as JSON documents with Marten (`src/Training.Api/Features/Checklists`).
+- Documents: courses stored as JSON documents with Marten, in each company's own database
+  (`src/Training.Infrastructure/Courses`).
 - AI: Microsoft.Extensions.AI over Ollama's OpenAI-compatible API, with usage limits and costs
   recorded per call (`src/Training.Api/Features/Ai`).
 - Retrieval: note chunks embedded into pgvector by a background loop, for similar notes and

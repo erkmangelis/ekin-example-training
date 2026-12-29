@@ -7,8 +7,13 @@ namespace Training.Api.IntegrationTests;
 public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
 {
     private HttpClient _client = null!;
+    private Guid _company;
 
-    public async ValueTask InitializeAsync() => _client = (await TestUsers.SignInNewUserAsync(api)).Client;
+    public async ValueTask InitializeAsync()
+    {
+        _client = (await TestUsers.SignInNewUserAsync(api)).Client;
+        _company = await _client.CreateCompanyAsync();
+    }
 
     public ValueTask DisposeAsync()
     {
@@ -22,8 +27,8 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
         var key = Guid.NewGuid().ToString();
         var title = UniqueTitle();
 
-        var first = await PostAsync(key, new { title });
-        var retry = await PostAsync(key, new { title });
+        var first = await PostAsync(key, CourseClient.Course(title));
+        var retry = await PostAsync(key, CourseClient.Course(title));
 
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
@@ -33,17 +38,17 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
         Assert.Equal(
             await first.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
             await retry.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        var page = await _client.GetFromJsonAsync<PagedResult<NoteResponse>>($"/v1/notes?search={Uri.EscapeDataString(title)}", TestContext.Current.CancellationToken);
-        Assert.Single(page!.Items);
+        var courses = await (await _client.GetInAsync(_company, "/v1/courses")).ReadAsync<CourseCard[]>();
+        Assert.Single(courses, course => course.Title == title);
     }
 
     [Fact]
     public async Task Reusing_a_key_for_a_different_request_answers_422()
     {
         var key = Guid.NewGuid().ToString();
-        await PostAsync(key, new { title = UniqueTitle() });
+        await PostAsync(key, CourseClient.Course(UniqueTitle()));
 
-        var response = await PostAsync(key, new { title = UniqueTitle() });
+        var response = await PostAsync(key, CourseClient.Course(UniqueTitle()));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
@@ -55,12 +60,13 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
         await using (var scope = api.Services.CreateAsyncScope())
         {
             var now = DateTimeOffset.UtcNow;
-            await scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().TryReserveAsync(
+            // With a database per company, the keys of a company's requests are kept in its database.
+            await scope.ServiceProvider.ForOrganization(_company).GetRequiredService<IIdempotencyStore>().TryReserveAsync(
                 new IdempotencyRecord { Scope = await ScopeAsync(), Key = key, RequestHash = "running", CreatedAt = now, ExpiresAt = now.AddHours(1) },
                 TestContext.Current.CancellationToken);
         }
 
-        var response = await PostAsync(key, new { title = UniqueTitle() });
+        var response = await PostAsync(key, CourseClient.Course(UniqueTitle()));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
@@ -75,7 +81,7 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
             key = new string('k', IdempotencyRecord.KeyMaxLength + 1);
         }
 
-        var response = await PostAsync(key, new { title = UniqueTitle() });
+        var response = await PostAsync(key, CourseClient.Course(UniqueTitle()));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -85,10 +91,12 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
     {
         var key = Guid.NewGuid().ToString();
         var other = await TestUsers.SignInNewUserAsync(api);
-        await PostAsync(key, new { title = UniqueTitle() });
+        await PostAsync(key, CourseClient.Course(UniqueTitle()));
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/notes") { Content = JsonContent.Create(new { title = UniqueTitle() }) };
+        var otherCompany = await other.Client.CreateCompanyAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/courses") { Content = JsonContent.Create(CourseClient.Course(UniqueTitle())) };
         request.Headers.Add(IdempotencyMiddleware.HeaderName, key);
+        request.Headers.Add(TenantResolution.HeaderName, otherCompany.ToString());
         var response = await other.Client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -100,9 +108,9 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
     {
         var key = Guid.NewGuid().ToString();
         var organization = await _client.CreateOrganizationAsync();
-        await PostAsync(key, new { title = UniqueTitle() });
+        await PostAsync(key, CourseClient.Course(UniqueTitle()));
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/notes") { Content = JsonContent.Create(new { title = UniqueTitle() }) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/courses") { Content = JsonContent.Create(CourseClient.Course(UniqueTitle())) };
         request.Headers.Add(IdempotencyMiddleware.HeaderName, key);
         request.Headers.Add(TenantResolution.HeaderName, organization.Id.ToString());
         var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -111,16 +119,16 @@ public sealed class IdempotencyTests(ApiFactory api) : IAsyncLifetime
         Assert.False(response.Headers.Contains(IdempotencyMiddleware.ReplayedHeaderName));
     }
 
-    // Requests that name no organization work in the personal one.
     private async Task<string> ScopeAsync() =>
-        $"{(await _client.GetFromJsonAsync<MeResponse>("/v1/me", TestContext.Current.CancellationToken))!.Id}@{await _client.PersonalOrganizationIdAsync():N}";
+        $"{(await _client.GetFromJsonAsync<MeResponse>("/v1/me", TestContext.Current.CancellationToken))!.Id}@{_company:N}";
 
     private async Task<HttpResponseMessage> PostAsync(string key, object body)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/notes") { Content = JsonContent.Create(body) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/courses") { Content = JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation(IdempotencyMiddleware.HeaderName, key);
+        request.Headers.Add(TenantResolution.HeaderName, _company.ToString());
         return await _client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    private static string UniqueTitle() => $"Note {Guid.NewGuid():N}";
+    private static string UniqueTitle() => $"Course {Guid.NewGuid():N}";
 }

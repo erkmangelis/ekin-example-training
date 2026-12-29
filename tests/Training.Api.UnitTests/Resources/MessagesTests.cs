@@ -55,9 +55,9 @@ public sealed class MessagesTests
     [Fact]
     public void A_plan_limit_is_translated_with_its_values()
     {
-        var translated = InCulture("tr", () => Messages.Translate(PlanProblems.LimitReached(Meters.Notes, 2).ProblemDetails.Detail!));
+        var translated = InCulture("tr", () => Messages.Translate(PlanProblems.LimitReached(Meters.Members, 2).ProblemDetails.Detail!));
 
-        Assert.Equal("Bu organizasyon planının 2 notes sınırına ulaştı. Daha fazlası için planı yükseltin.", translated);
+        Assert.Equal("Bu organizasyon planının 2 members sınırına ulaştı. Daha fazlası için planı yükseltin.", translated);
     }
 
     [Theory]

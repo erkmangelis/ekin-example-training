@@ -12,12 +12,6 @@ namespace Training.Api.Infrastructure;
 internal static class FeatureFlags
 {
     /// <summary>
-    /// <c>GET /notes/export</c>, which streams every matching note. On by default; an operations
-    /// switch to turn off without a deploy if exports ever slow the database down.
-    /// </summary>
-    public const string NoteExport = "NoteExport";
-
-    /// <summary>
     /// Every endpoint that calls a model. On by default; the switch that stops AI spending at once,
     /// and with targeting the way to give AI to some users, organizations or plans first.
     /// </summary>

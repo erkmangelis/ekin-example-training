@@ -20,13 +20,13 @@ public sealed class TenantAdminTests(ApiFactory api)
         var organization = await alice.Client.CreateOrganizationAsync();
         (await bob.Client.AcceptAsync(await alice.Client.InviteAsync(organization.Id, bob.Email))).EnsureSuccessStatusCode();
         (await alice.Client.PutAsJsonAsync($"/v1/organizations/{organization.Id}", new { name = "Renamed" }, Token)).EnsureSuccessStatusCode();
-        var note = (await (await alice.Client.PostInAsync(organization.Id, "/v1/notes", new { title = "Audited" })).Content.ReadFromJsonAsync<NoteResponse>(Token))!;
+        var file = await TestFiles.UploadInAsync(alice.Client, organization.Id, "audited.png");
 
         var history = await alice.Client.GetFromJsonAsync<PagedResult<AdminAuditEntryResponse>>($"/v1/organizations/{organization.Id}/audit", Token);
         var asMember = await bob.Client.GetAsync($"/v1/organizations/{organization.Id}/audit", Token);
         var asOutsider = await carol.Client.GetAsync($"/v1/organizations/{organization.Id}/audit", Token);
 
-        Assert.Contains(history!.Items, entry => entry.EntityType == "Note" && entry.EntityId == note.Id.ToString() && entry.Action == "Created");
+        Assert.Contains(history!.Items, entry => entry.EntityType == "StoredFile" && entry.EntityId == file.Id.ToString() && entry.Action == "Created");
         Assert.Contains(history.Items, entry => entry.EntityType == "Organization" && entry.Action == "Updated");
         Assert.Contains(history.Items, entry => entry.EntityType == "Membership" && entry.Action == "Created");
         Assert.Equal(HttpStatusCode.Forbidden, asMember.StatusCode);
@@ -42,11 +42,11 @@ public sealed class TenantAdminTests(ApiFactory api)
         var alice = await TestUsers.SignInNewUserAsync(api);
         var first = await alice.Client.CreateOrganizationAsync();
         var second = await alice.Client.CreateOrganizationAsync();
-        var note = (await (await alice.Client.PostInAsync(second.Id, "/v1/notes", new { title = "Elsewhere" })).Content.ReadFromJsonAsync<NoteResponse>(Token))!;
+        var file = await TestFiles.UploadInAsync(alice.Client, second.Id, "elsewhere.png");
 
         var history = await alice.Client.GetFromJsonAsync<PagedResult<AdminAuditEntryResponse>>($"/v1/organizations/{first.Id}/audit?pageSize=100", Token);
 
-        Assert.DoesNotContain(history!.Items, entry => entry.EntityId == note.Id.ToString());
+        Assert.DoesNotContain(history!.Items, entry => entry.EntityId == file.Id.ToString());
         alice.Client.Dispose();
     }
 
@@ -58,11 +58,11 @@ public sealed class TenantAdminTests(ApiFactory api)
         var organization = await alice.Client.CreateOrganizationAsync();
 
         var suspended = await admin.Client.PutAsJsonAsync($"/v1/admin/organizations/{organization.Id}/suspension", new { reason = "Unpaid invoices" }, Token);
-        var whileSuspended = await alice.Client.GetInAsync(organization.Id, "/v1/notes");
+        var whileSuspended = await alice.Client.GetInAsync(organization.Id, "/v1/courses");
         var seen = await alice.Client.GetFromJsonAsync<OrganizationResponse>($"/v1/organizations/{organization.Id}", Token);
         var exported = await alice.Client.GetAsync($"/v1/organizations/{organization.Id}/export", Token);
         var lifted = await admin.Client.DeleteAsync($"/v1/admin/organizations/{organization.Id}/suspension", Token);
-        var afterwards = await alice.Client.GetInAsync(organization.Id, "/v1/notes");
+        var afterwards = await alice.Client.GetInAsync(organization.Id, "/v1/courses");
 
         Assert.Equal("Unpaid invoices", (await suspended.Content.ReadFromJsonAsync<OrganizationDetail>(Token))!.SuspendedReason);
         Assert.Equal(HttpStatusCode.Forbidden, whileSuspended.StatusCode);
@@ -80,7 +80,7 @@ public sealed class TenantAdminTests(ApiFactory api)
         var alice = await TestUsers.SignInNewUserAsync(api);
         var admin = await TestUsers.SignInNewUserAsync(api, Roles.Admin);
         var organization = await alice.Client.CreateOrganizationAsync();
-        (await alice.Client.PostInAsync(organization.Id, "/v1/notes", new { title = "Seen by support" })).EnsureSuccessStatusCode();
+        await TestFiles.UploadInAsync(alice.Client, organization.Id, "seen-by-support.png");
 
         var detail = await admin.Client.GetFromJsonAsync<OrganizationDetail>($"/v1/admin/organizations/{organization.Id}", Token);
         var history = await admin.Client.GetFromJsonAsync<PagedResult<AdminAuditEntryResponse>>($"/v1/admin/organizations/{organization.Id}/audit", Token);
@@ -88,7 +88,7 @@ public sealed class TenantAdminTests(ApiFactory api)
         var suspendAsUser = await alice.Client.PutAsJsonAsync($"/v1/admin/organizations/{organization.Id}/suspension", new { reason = "Self" }, Token);
 
         Assert.Single(detail!.Members);
-        Assert.Contains(history!.Items, entry => entry.EntityType == "Note");
+        Assert.Contains(history!.Items, entry => entry.EntityType == "StoredFile");
         Assert.Equal(HttpStatusCode.Forbidden, asUser.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, suspendAsUser.StatusCode);
         alice.Client.Dispose();
@@ -106,11 +106,11 @@ public sealed class TenantAdminTests(ApiFactory api)
         var asked = await first.Client.PostAsJsonAsync($"/v1/admin/organizations/{organization.Id}/deletion", new { reason = "Fraud report 42" }, Token);
         var approval = (await asked.Content.ReadFromJsonAsync<ApprovalResponse>(Token))!;
         var askedAgain = await first.Client.PostAsJsonAsync($"/v1/admin/organizations/{organization.Id}/deletion", new { reason = "Again" }, Token);
-        var beforeApproval = await alice.Client.GetInAsync(organization.Id, "/v1/notes");
+        var beforeApproval = await alice.Client.GetInAsync(organization.Id, "/v1/courses");
         var bySelf = await first.Client.PostAsJsonAsync($"/v1/admin/approvals/{approval.Id}/approve", new { }, Token);
         var approved = await second.Client.PostAsJsonAsync($"/v1/admin/approvals/{approval.Id}/approve", new { note = "Checked" }, Token);
         var twice = await second.Client.PostAsJsonAsync($"/v1/admin/approvals/{approval.Id}/reject", new { }, Token);
-        var afterApproval = await alice.Client.GetInAsync(organization.Id, "/v1/notes");
+        var afterApproval = await alice.Client.GetInAsync(organization.Id, "/v1/courses");
         var seen = await alice.Client.GetFromJsonAsync<OrganizationResponse>($"/v1/organizations/{organization.Id}", Token);
 
         Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);

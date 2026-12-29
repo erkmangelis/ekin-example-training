@@ -14,7 +14,7 @@ public sealed class LayerTests
         {
             OnlyAllowed = [],
         },
-        ["Application"] = new Rule("Use cases depend on the domain only; storage and HTTP stay behind ports such as INoteStore.")
+        ["Application"] = new Rule("Use cases depend on the domain only; storage and HTTP stay behind ports such as ICourseStore.")
         {
             OnlyAllowed = ["~.Domain"],
         },

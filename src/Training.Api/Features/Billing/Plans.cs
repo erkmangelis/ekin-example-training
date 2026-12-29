@@ -12,34 +12,36 @@ namespace Training.Api.Features.Billing;
 /// </summary>
 internal static class PlanFeatures
 {
-    /// <summary><c>GET /notes/export</c>.</summary>
-    public const string NoteExport = "note-export";
-
-    /// <summary>Every endpoint that calls a model: chat, summaries and questions over notes.</summary>
+    /// <summary>The assistant: questions answered from the company's lessons.</summary>
     public const string Ai = "ai";
 
-    public static readonly string[] All = [NoteExport, Ai];
+    public static readonly string[] All = [Ai];
 }
 
 /// <summary>
-/// What a plan can limit. A plan without a limit for a meter allows any amount of it. Add a name
-/// here, and to <see cref="Monthly"/> when it counts per calendar month, before a plan uses it.
+/// What plans limit. Monthly meters count use in a calendar month (UTC) with
+/// <see cref="Entitlements.TryUseAsync"/>; the others are counted from the data and compared with
+/// <see cref="Plan.LimitFor"/>.
 /// </summary>
 internal static class Meters
 {
-    /// <summary>Notes created in a calendar month (UTC), imports included. Deleting a note does not give it back.</summary>
-    public const string Notes = "notes";
-
-    /// <summary>Members at once, pending invitations included.</summary>
+    /// <summary>People in the company, pending invitations included.</summary>
     public const string Members = "members";
 
-    public static readonly string[] All = [Notes, Members];
+    /// <summary>Courses, drafts included.</summary>
+    public const string Courses = "courses";
 
-    /// <summary>Meters counted per calendar month in <see cref="UsageCounter"/>. The others are counted from the data itself.</summary>
-    public static readonly string[] Monthly = [Notes];
+    /// <summary>Megabytes of uploaded videos.</summary>
+    public const string VideoStorage = "video-mb";
+
+    /// <summary>Questions to the assistant in a calendar month (UTC). One the assistant could not answer is given back.</summary>
+    public const string Questions = "questions";
+
+    public static readonly string[] All = [Members, Courses, VideoStorage, Questions];
+
+    public static readonly string[] Monthly = [Questions];
 }
 
-/// <summary>Plans and billing, bound from the <c>Billing</c> section.</summary>
 internal sealed partial class BillingOptions
 {
     public const string SectionName = "Billing";
@@ -112,6 +114,12 @@ internal sealed class PlanOptions
 
     /// <summary>The Stripe price (<c>price_…</c>) customers pay for this plan. Without one the plan cannot be bought, only assigned.</summary>
     public string? StripePriceId { get; set; }
+
+    /// <summary>What the plan costs a month, for the pricing page. Ekin's plans had no price to show; the provider's price decides what is charged.</summary>
+    public decimal? MonthlyPrice { get; set; }
+
+    /// <summary>The currency of <see cref="MonthlyPrice"/>, such as USD.</summary>
+    public string Currency { get; set; } = "USD";
 }
 
 /// <summary>A plan as code and clients see it.</summary>
@@ -120,7 +128,9 @@ internal sealed class PlanOptions
 /// <param name="Features">What it includes, from <see cref="PlanFeatures"/>.</param>
 /// <param name="Limits">How much of each meter it allows; a meter left out has no limit.</param>
 /// <param name="Purchasable">Whether an organization can subscribe to it through checkout.</param>
-internal sealed record Plan(string Id, string Name, IReadOnlyList<string> Features, IReadOnlyDictionary<string, long> Limits, bool Purchasable)
+/// <param name="MonthlyPrice"></param>
+/// <param name="Currency"></param>
+internal sealed record Plan(string Id, string Name, IReadOnlyList<string> Features, IReadOnlyDictionary<string, long> Limits, bool Purchasable, decimal? MonthlyPrice = null, string Currency = "USD")
 {
     public bool Includes(string feature) => Features.Contains(feature, StringComparer.Ordinal);
 
@@ -128,8 +138,14 @@ internal sealed record Plan(string Id, string Name, IReadOnlyList<string> Featur
 }
 
 /// <summary>The configured plans. Plans live in configuration, next to the code that enforces them, not in the database.</summary>
-internal sealed class PlanCatalog(IOptionsMonitor<BillingOptions> options)
+internal sealed class PlanCatalog(IOptionsMonitor<BillingOptions> options, IOptions<SimulatedBillingOptions> simulated)
 {
+    /// <summary>
+    /// Whether payments are simulated: the simulation is allowed and Stripe has no key. Plans with a
+    /// <see cref="PlanOptions.MonthlyPrice"/> can then be bought without a Stripe price.
+    /// </summary>
+    public bool Simulating => simulated.Value.Enabled && string.IsNullOrEmpty(options.CurrentValue.Stripe.SecretKey);
+
     public IReadOnlyList<Plan> All => [.. options.CurrentValue.Plans.Select(plan => ToPlan(plan.Key, plan.Value))];
 
     public Plan Default => Find(options.CurrentValue.DefaultPlan)!;
@@ -142,10 +158,19 @@ internal sealed class PlanCatalog(IOptionsMonitor<BillingOptions> options)
         priceId is null ? null : All.FirstOrDefault(plan => PriceFor(plan) == priceId);
 
     public string? PriceFor(Plan plan) =>
-        options.CurrentValue.Plans.TryGetValue(plan.Id, out var settings) ? NullIfEmpty(settings.StripePriceId) : null;
+        !options.CurrentValue.Plans.TryGetValue(plan.Id, out var settings) ? null
+        : Simulating ? settings.MonthlyPrice > 0 ? SimulatedBilling.SimulatedPrice(plan.Id, settings) : null
+        : NullIfEmpty(settings.StripePriceId);
 
-    private static Plan ToPlan(string id, PlanOptions plan) =>
-        new(id, plan.Name, plan.Features, plan.Limits, Purchasable: !string.IsNullOrEmpty(plan.StripePriceId));
+    private Plan ToPlan(string id, PlanOptions plan) =>
+        new(
+            id,
+            plan.Name,
+            plan.Features,
+            plan.Limits,
+            Purchasable: Simulating ? plan.MonthlyPrice > 0 : !string.IsNullOrEmpty(plan.StripePriceId),
+            plan.MonthlyPrice,
+            plan.Currency);
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }

@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Adapters for the application's ports: the notes store and its table mapping. The app's DbContext
-    stays in Api with the platform (accounts, files, jobs), and hands the store only INotesDbContext.
+    Adapters for the application's ports: courses in Marten (in each company's own database) and
+    lesson progress in EF Core. The app's DbContext stays in Api with the platform (accounts, files,
+    jobs), and hands the progress store only IProgressDbContext.
   -->
 
   <ItemGroup>
@@ -12,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Marten" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
 

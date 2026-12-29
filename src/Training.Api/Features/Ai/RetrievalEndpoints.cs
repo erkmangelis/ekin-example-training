@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -51,22 +50,39 @@ internal sealed class NoteRetrieval(RetrievalDbContext db, IEmbeddingGenerator<s
 }
 
 /// <summary>
-/// Refills the sources from the notes themselves and queues every one to be embedded again: for
-/// turning retrieval on in an app that already has notes, after changing the embedding model, and
-/// for closing gaps the indexer left. Safe to run at any time.
+/// Refills the sources from every company's published lessons and queues each one to be embedded
+/// again: after changing the embedding model, and for closing gaps. Safe to run at any time.
 /// </summary>
-internal sealed partial class RetrievalRebuild(TenantDatabases databases, IServiceScopeFactory scopes, TimeProvider time, ILogger<RetrievalRebuild> logger)
+internal sealed partial class RetrievalRebuild(IServiceScopeFactory scopes, TimeProvider time, ILogger<RetrievalRebuild> logger)
 {
-    private const int BatchSize = 500;
-
-    /// <summary>Returns how many notes were queued.</summary>
     public async Task<int> RebuildAsync(CancellationToken cancellationToken)
     {
         var started = time.GetUtcNow();
-        // The notes of organizations with a database of their own live there; the sources live in the main one.
-        var queued = (await databases.ForEachDatabaseAsync(CopyNotesAsync, cancellationToken)).Sum();
+        List<Guid> companies;
+        await using (var main = scopes.CreateAsyncScope())
+        {
+            // Serves every company at once: organizations live in the main database, unfiltered.
+            companies = await main.ServiceProvider.GetRequiredService<AppDbContext>().Organizations.AsNoTracking()
+                .Where(organization => organization.DatabaseName != null)
+                .Select(organization => organization.Id)
+                .ToListAsync(cancellationToken);
+        }
 
-        // Sources the copy did not touch belong to notes that no longer exist.
+        var queued = 0;
+        foreach (var organizationId in companies)
+        {
+            // A scope per company, entered like a job, so the course store reads that company's database.
+            await using var scope = scopes.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Enter(organizationId);
+            var events = scope.ServiceProvider.GetRequiredService<ICourseEvents>();
+            foreach (var course in await scope.ServiceProvider.GetRequiredService<ICourseStore>().ListAsync(publishedOnly: true, cancellationToken))
+            {
+                await events.PublishedAsync(course, [], cancellationToken);
+                queued += course.Lessons.Count;
+            }
+        }
+
+        // Sources the copy did not touch belong to lessons that no longer exist.
         await using (var cleanup = scopes.CreateAsyncScope())
         {
             await cleanup.ServiceProvider.GetRequiredService<RetrievalDbContext>().Sources
@@ -78,40 +94,7 @@ internal sealed partial class RetrievalRebuild(TenantDatabases databases, IServi
         return queued;
     }
 
-    private async Task<int> CopyNotesAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        var notes = services.GetRequiredService<AppDbContext>().Notes.AsNoTracking();
-        var count = 0;
-        Guid? after = null;
-        while (true)
-        {
-            // Serves every organization at once, so the tenant filter is off; soft-deleted notes stay out.
-            var query = notes.IgnoreQueryFilters([TenantFilter.Name]);
-            if (after is { } last)
-            {
-                query = query.Where(note => note.Id.CompareTo(last) > 0);
-            }
-
-            var batch = await query.OrderBy(note => note.Id).Take(BatchSize)
-                .Select(note => new RetrievalEntry(note.Id, note.OrganizationId, note.OwnerId, note.Title, note.Content))
-                .ToListAsync(cancellationToken);
-            if (batch.Count == 0)
-            {
-                return count;
-            }
-
-            // A scope per batch keeps the change tracker small.
-            await using (var scope = scopes.CreateAsyncScope())
-            {
-                await scope.ServiceProvider.GetRequiredService<RetrievalProjection>().UpsertAsync(batch, cancellationToken);
-            }
-
-            count += batch.Count;
-            after = batch[^1].Id;
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Retrieval index rebuilt: {Queued} notes queued to be embedded")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Retrieval index rebuilt: {Queued} lessons queued to be embedded")]
     private static partial void LogRebuilt(ILogger logger, int queued);
 }
 
@@ -169,67 +152,7 @@ internal static class RetrievalEndpoints
             RetrievalDatabase.Use(options, provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
         services.AddSingleton(new ModuleDatabase(typeof(RetrievalDbContext)));
         services.AddScoped<RetrievalProjection>();
-        services.AddScoped<IAppEventSink, RetrievalIndexer>();
         return services;
-    }
-
-    internal static async Task<Results<Ok<List<SimilarNote>>, ProblemHttpResult>> SimilarAsync(
-        [AsParameters] SimilarNotesQuery query,
-        NoteRetrieval retrieval,
-        ClaimsPrincipal user,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            // More chunks than notes asked for, since one note can hold several of the closest.
-            var chunks = await retrieval.FindAsync(query.Q!, user.GetUserId(), query.Count * 3, cancellationToken);
-            return TypedResults.Ok(chunks
-                .GroupBy(chunk => chunk.NoteId)
-                .Select(note => note.First())
-                .Take(query.Count)
-                .Select(chunk => new SimilarNote(chunk.NoteId, chunk.Title, chunk.Text, 1 - chunk.Distance))
-                .ToList());
-        }
-        catch (Exception exception) when (AiProblems.For(exception) is { } problem)
-        {
-            return problem;
-        }
-    }
-
-    internal static async Task<Results<Ok<AiAskResponse>, ProblemHttpResult>> AskAsync(
-        AiAskRequest request,
-        NoteRetrieval retrieval,
-        IChatClient chat,
-        AiCaller caller,
-        AiUsageMeter meter,
-        IOptions<AiOptions> options,
-        ClaimsPrincipal user,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var chunks = await retrieval.FindAsync(request.Question!, user.GetUserId(), options.Value.Retrieval.Sources, cancellationToken);
-            if (chunks.Count == 0)
-            {
-                // Nothing to ground an answer in: say so without paying for a model call.
-                return TypedResults.Ok(new AiAskResponse("Your notes hold nothing to answer this from.", [], meter.LastRecorded!));
-            }
-
-            var sources = chunks.Select((chunk, index) => new AiSource(index + 1, chunk.NoteId, chunk.Title, chunk.Text)).ToList();
-            var numbered = string.Join("\n\n", sources.Select(source => $"[{source.Number}] {source.Title}\n{source.Text}"));
-            caller.Operation = AiOperations.Answer;
-            ChatMessage[] prompt =
-            [
-                new(ChatRole.System, Prompts.Answer),
-                new(ChatRole.User, $"{Prompts.Data("sources", numbered)}\n\nQuestion: {request.Question}"),
-            ];
-            var response = await chat.GetResponseAsync(prompt, AiEndpoints.ChatOptions(options.Value), cancellationToken);
-            return TypedResults.Ok(new AiAskResponse(response.Text, sources, meter.LastRecorded!));
-        }
-        catch (Exception exception) when (AiProblems.For(exception) is { } problem)
-        {
-            return problem;
-        }
     }
 
     internal static async Task<Ok<RetrievalStatus>> StatusAsync(RetrievalDbContext db, CancellationToken cancellationToken)
