@@ -89,6 +89,8 @@ jobs:
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
           printf 'STORAGE_ACCESS_KEY=%s\nSTORAGE_SECRET_KEY=%s\n' "$(openssl rand -hex 20)" "$(openssl rand -hex 20)" >> .env
           echo "DATAPROTECTION_CERTIFICATE=$(bash scripts/dataprotection-certificate.sh)" >> .env
+          # compose.yaml requires these with --email smtp; the check never sends mail.
+          printf 'EMAIL_FROM=ci@example.com\nSMTP_HOST=localhost\n' >> .env
           # One machine sends all the load, so the rate limit would answer most of it with 429.
           echo "RATE_LIMITING_ENABLED=false" >> .env
           # The security scan below reads the routes from the OpenAPI document.

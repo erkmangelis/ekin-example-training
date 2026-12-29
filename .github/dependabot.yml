@@ -1,9 +1,12 @@
 version: 2
+# Example app: version update pull requests are off (open-pull-requests-limit: 0) so the repository does
+# not fill with them; security updates still open. See docs/findings.md.
 updates:
   - package-ecosystem: nuget
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     # The project stays on .NET 10, the long-term support release. Packages whose major version
     # follows .NET (11.x needs .NET 11) are kept to 10.x patches; move them with the runtime, on
     # purpose, as docs/security-scanning.md describes. The analyzers must not need a newer compiler than
@@ -26,6 +29,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.CodeAnalysis*"
         update-types: ["version-update:semver-major"]
+      # The dotnet-ef tool in .config/dotnet-tools.json follows .NET too (11.x needs .NET 11).
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
     groups:
       dotnet:
         patterns: ["Microsoft.*", "System.*"]
@@ -37,6 +43,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     # The .NET images move with the runtime too (see above).
     ignore:
       - dependency-name: "*dotnet/*"
@@ -45,7 +52,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
