@@ -148,9 +148,22 @@ internal sealed partial class TenantDatabases(
     {
         foreach (var (organizationId, name) in await DedicatedAsync(cancellationToken))
         {
+            var database = new TenantDatabase(name);
             try
             {
-                await MigrateAsync(new TenantDatabase(name), cancellationToken);
+                // Migrating creates a missing database. One that is gone belongs to an organization
+                // being erased (its database is made before its row), so it is not brought back.
+                if (!await ExistsAsync(database, cancellationToken))
+                {
+                    continue;
+                }
+
+                await MigrateAsync(database, cancellationToken);
+                if (!await OrganizationExistsAsync(organizationId, cancellationToken))
+                {
+                    // Erased while this ran: the migration may have made its database again.
+                    await DropAsync(organizationId, database, cancellationToken);
+                }
             }
             catch (Exception exception) when (IsDatabaseError(exception))
             {
@@ -217,10 +230,6 @@ internal sealed partial class TenantDatabases(
         return results;
     }
 
-    /// <summary>
-    /// Whether <paramref name="database"/> still exists with its tables, asked on a scope of its own.
-    /// A database file that opening it made anew again holds no migrations, so it counts as gone.
-    /// </summary>
     /// <summary>Whether the server has <paramref name="database"/>, asked through the main database so nothing connects to it.</summary>
     public async Task<bool> ExistsAsync(TenantDatabase database, CancellationToken cancellationToken)
     {
@@ -236,6 +245,10 @@ internal sealed partial class TenantDatabases(
         return await command.ExecuteScalarAsync(cancellationToken) is not null;
     }
 
+    /// <summary>
+    /// Whether <paramref name="database"/> still exists with its tables, asked on a scope of its own.
+    /// A database file that opening it made anew again holds no migrations, so it counts as gone.
+    /// </summary>
     private async Task<bool> StillThereAsync(TenantDatabase database, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -251,6 +264,13 @@ internal sealed partial class TenantDatabases(
         var db = services.GetRequiredService<AppDbContext>();
         db.Database.SetConnectionString(ConnectionStringFor(database));
         return db;
+    }
+
+    private async Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organizations.AsNoTracking()
+            .AnyAsync(organization => organization.Id == organizationId, cancellationToken);
     }
 
     private async Task<List<(Guid OrganizationId, string Name)>> DedicatedAsync(CancellationToken cancellationToken)

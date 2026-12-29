@@ -123,6 +123,12 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
   the company yet). `CompanyDocuments` now checks that the database exists
   before a session opens (`TenantDatabaseTests` reproduces it); a smaller window remains between the
   check and the session.
+- **Startup migrations bring an erased company back too.** With `Database:MigrateOnStartup`, every
+  instance that starts lists the companies and migrates each database, and EF Core's migrate creates
+  a database that is missing. A company erased while another instance starts gets its database back,
+  empty, and nothing removes it. Ekin's `TenantDatabases.MigrateAllAsync` now skips a database that
+  is gone and drops it again if its company was erased while it ran. This, not Marten, was what CI hit
+  in the end (the tests start many apps at once).
 - **A connection pool per company database.** Every company database gets its own Npgsql pool, and
   Marten opens another per tenant, so connections grow with the number of companies, not with the
   load. The test suite peaked near 240 connections on a fast machine and ran past 300 on CI. Ekin's

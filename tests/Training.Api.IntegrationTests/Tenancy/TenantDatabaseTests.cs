@@ -151,6 +151,24 @@ public sealed class TenantDatabaseTests(ApiFactory api)
         alice.Client.Dispose();
     }
 
+    [Fact]
+    public async Task Migrating_every_database_does_not_make_one_that_erasing_dropped()
+    {
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+        await using var scope = api.Services.CreateAsyncScope();
+        var databases = scope.ServiceProvider.GetRequiredService<TenantDatabases>();
+        var database = await databases.ForOrganizationAsync(company, Token);
+
+        // Erasing drops the database first and removes the organization's row after; another
+        // instance starting in between migrates every organization it still sees.
+        await databases.DropAsync(company, database, Token);
+        await databases.MigrateAllAsync(Token);
+
+        Assert.False(await databases.ExistsAsync(database, Token));
+        alice.Client.Dispose();
+    }
+
     private static async Task<long> CountAsync(TenantDatabases databases, TenantDatabase database, string table) =>
         (long)(await ScalarAsync(databases, database, $"SELECT count(*) FROM {table}"))!;
 

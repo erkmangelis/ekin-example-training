@@ -138,7 +138,9 @@ every organization's. In production, where the migration bundle runs instead, ru
 database, then call `POST /v1/admin/organizations/databases/migrate` (permission
 `organizations.databases.manage`). `GET /v1/admin/organizations/databases` lists every
 organization's database with its applied and pending migrations. Migrations run one database after
-another; with hundreds of organizations, move this to a deployment job.
+another; with hundreds of organizations, move this to a deployment job. A database that is gone
+(its organization is being erased) is skipped, and one whose organization was erased while it was
+migrated is dropped again, since migrating creates a missing database.
 
 **Work across organizations.** File cleanup and the course export for an account run once per database
 through `TenantDatabases.ForEachDatabaseAsync`, and the orphan sweep only deletes an object no
