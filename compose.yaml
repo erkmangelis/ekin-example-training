@@ -1,0 +1,167 @@
+# Local run and the Raspberry Pi or VPS deployment. See docs/deployment.md.
+#   cp .env.example .env    # then fill it in
+#   docker compose up -d --build
+# With the HTTPS tunnel: docker compose --profile tunnel up -d --build
+name: training
+
+services:
+  api:
+    build:
+      context: .
+      target: final
+    image: ${API_IMAGE:-training-api}:${API_TAG:-local}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # TLS ends at the tunnel; trust X-Forwarded-* only from the compose network.
+      ForwardedHeaders__KnownNetworks__0: 172.16.0.0/12
+      Api__UseHttpsRedirection: "false"
+      ConnectionStrings__Default: Host=db;Database=app;Username=app;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Encrypts the keys behind tokens and cookies in the database: scripts/dataprotection-certificate.sh
+      DataProtection__Certificate: ${DATAPROTECTION_CERTIFICATE:?set DATAPROTECTION_CERTIFICATE in .env}
+      Email__FromAddress: ${EMAIL_FROM:?set EMAIL_FROM in .env}
+      Email__Smtp__Host: ${SMTP_HOST:?set SMTP_HOST in .env}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__Security: ${SMTP_SECURITY:-StartTls}
+      Email__Smtp__UserName: ${SMTP_USERNAME:-}
+      Email__Smtp__Password: ${SMTP_PASSWORD:-}
+      Storage__ServiceUrl: ${STORAGE_SERVICE_URL:-http://storage:9000}
+      Storage__PublicServiceUrl: ${STORAGE_PUBLIC_URL:-http://localhost:9000}
+      Storage__Region: ${STORAGE_REGION:-us-east-1}
+      Storage__Bucket: ${STORAGE_BUCKET:-files}
+      Storage__AccessKey: ${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY in .env}
+      Storage__SecretKey: ${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY in .env}
+      Storage__CreateBucket: ${STORAGE_CREATE_BUCKET:-true}
+      Files__Tus__Directory: /uploads
+      Files__Scanning__Enabled: ${FILES_SCANNING:-false}
+      Files__Scanning__Host: clamav
+      Media__MaxConcurrent: ${MEDIA_MAX_CONCURRENT:-1}
+      Media__TimeoutSeconds: ${MEDIA_TIMEOUT_SECONDS:-3600}
+      Billing__Stripe__SecretKey: ${STRIPE_SECRET_KEY:-}
+      Billing__Stripe__WebhookSecrets__0: ${STRIPE_WEBHOOK_SECRET:-}
+      Billing__Stripe__SuccessUrl: ${STRIPE_SUCCESS_URL:-https://localhost/billing/success?session={CHECKOUT_SESSION_ID}}
+      Billing__Stripe__CancelUrl: ${STRIPE_CANCEL_URL:-https://localhost/billing}
+      Billing__Stripe__PortalReturnUrl: ${STRIPE_PORTAL_RETURN_URL:-https://localhost/billing}
+      # Plain HTTP stays inside the compose network; the model server is never published beyond this machine.
+      Ai__Endpoint: ${AI_ENDPOINT:-http://ollama:11434/v1}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Load tests from one address turn it off (see docs/load-testing.md); keep it on in production.
+      RateLimiting__Enabled: ${RATE_LIMITING_ENABLED:-true}
+      # The OpenAPI document stays hidden in production; CI shows it to the security scan.
+      Api__ExposeOpenApi: ${EXPOSE_OPENAPI:-false}
+    # ffmpeg runs here: caps keep a long conversion from starving the API's requests and the host.
+    cpus: ${MEDIA_CPUS:-2}
+    mem_limit: ${MEDIA_MEMORY:-2g}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    stop_grace_period: 35s
+    volumes:
+      - upload-data:/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+
+  migrate:
+    build:
+      context: .
+      target: migrator
+    image: ${API_IMAGE:-training-api}-migrator:${API_TAG:-local}
+    environment:
+      ConnectionStrings__Default: Host=db;Database=app;Username=app;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  db:
+    # PostgreSQL with pgvector.
+    image: pgvector/pgvector:1.0.0-pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # Loopback only: reachable from `dotnet run` on this machine, never from the network.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Private S3-compatible object storage on this machine (RustFS, Apache-2.0). To use Cloudflare R2
+  # or another provider instead, remove this service and the api's dependency on it, and set the
+  # STORAGE_* values in .env. Signed links point at STORAGE_PUBLIC_URL, so clients must reach it:
+  # route a hostname to storage:9000 through the tunnel, as for the API.
+  storage:
+    image: rustfs/rustfs:1.0.5
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY in .env}
+    # Loopback only: signed links work from this machine. Expose it through the tunnel for clients elsewhere.
+    ports:
+      - "127.0.0.1:${STORAGE_PORT:-9000}:9000"
+    volumes:
+      - storage-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Virus scanning: docker compose --profile scan up -d, with FILES_SCANNING=true. clamd downloads
+  # its signatures at start, which takes a few minutes and about 1.5 GB of memory.
+  clamav:
+    image: clamav/clamav:1.5.4
+    profiles: ["scan"]
+    restart: unless-stopped
+    volumes:
+      - clamav-data:/var/lib/clamav
+
+  # Open models on this machine (Ollama, MIT). Pull the models once after the first start:
+  #   docker compose exec ollama ollama pull phi4-mini
+  #   docker compose exec ollama ollama pull nomic-embed-text   (with retrieval)
+  # On CPU a small model answers in seconds; a GPU makes it much faster (see docs/ai.md).
+  ollama:
+    image: ollama/ollama:0.40.21
+    restart: unless-stopped
+    # Loopback only: reachable from `dotnet run` on this machine, never from the network.
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+
+  # Catches mail for local testing: docker compose --profile mail up -d, with SMTP_HOST=mailpit,
+  # SMTP_PORT=1025 and SMTP_SECURITY=None. Read the mail at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.33
+    profiles: ["mail"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.0
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - api
+
+volumes:
+  db-data:
+  storage-data:
+  upload-data:
+  clamav-data:
+  ollama-data:
