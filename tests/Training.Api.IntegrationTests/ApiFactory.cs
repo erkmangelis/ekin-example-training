@@ -26,9 +26,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     // The same image compose runs: PostgreSQL with pgvector.
     private const string PostgresImage = "pgvector/pgvector:1.0.0-pg18";
-    // Every organization's database has its own connection pool, in the shared app and in each app a
-    // test starts next to it: a full run peaks above 80 connections, close to PostgreSQL's default 100.
-    private readonly PostgreSqlContainer _database = new PostgreSqlBuilder(PostgresImage).WithCommand("-c", "max_connections=300").Build();
+    // Every company's database has its own connection pools (EF Core's and Marten's), in the shared app
+    // and in each app a test starts next to it: a full run peaks near 240 connections on a fast machine
+    // and passed 300 on CI's slower one, where more tests overlap. See docs/findings.md.
+    private readonly PostgreSqlContainer _database = new PostgreSqlBuilder(PostgresImage).WithCommand("-c", "max_connections=1000").Build();
 
     internal const string StorageAccessKey = "test-access-key";
     internal const string StorageSecretKey = "test-secret-key";

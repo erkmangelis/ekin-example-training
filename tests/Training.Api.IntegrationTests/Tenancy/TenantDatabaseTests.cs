@@ -44,7 +44,9 @@ public sealed class TenantDatabaseTests(ApiFactory api)
 
         Assert.Equal(1L, await CountAsync(databases, own, "documents.mt_doc_course"));
         Assert.Equal(1L, await CountAsync(databases, own, "public.\"LessonProgress\""));
-        Assert.Equal(0L, await CountAsync(databases, TenantDatabase.Main, "public.\"LessonProgress\""));
+        // Only this course's rows: personal organizations keep progress in the main database, and other
+        // tests write some there at the same time.
+        Assert.Equal(0L, await CountAsync(databases, TenantDatabase.Main, $"public.\"LessonProgress\" WHERE \"CourseId\" = '{course.Id}'"));
         Assert.Null(await ScalarAsync(databases, TenantDatabase.Main, "SELECT to_regclass('documents.mt_doc_course')::text"));
         alice.Client.Dispose();
     }

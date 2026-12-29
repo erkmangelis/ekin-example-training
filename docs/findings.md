@@ -116,6 +116,11 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
   database reads silently hit the company's database once `TenantContext.Enter` ran, and found
   nothing. The rule ("read accounts and settings before entering") is in the docs, but an exception
   would have saved time.
+- **A connection pool per company database.** Every company database gets its own Npgsql pool, and
+  Marten opens another per tenant, so connections grow with the number of companies, not with the
+  load. The test suite peaked near 240 connections on a fast machine and ran past 300 on CI. Ekin's
+  docs on database tenancy say nothing about it; a real deployment needs a pooler such as PgBouncer
+  or a cap per pool.
 - **Idempotency records live in the company database**, so a job must enter the company before
   `JobIdempotency.RunOnceAsync`, and a key used before entering is a different key.
 - **Audit cannot see Marten.** Course changes are documents, which `AuditableEntityInterceptor`
