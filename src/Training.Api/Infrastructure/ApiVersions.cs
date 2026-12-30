@@ -12,13 +12,10 @@ internal static class ApiVersions
 {
     public static readonly ApiVersion V1 = new(1);
 
-    /// <summary>The note list without the total count; see <c>NoteEndpoints</c>.</summary>
-    public static readonly ApiVersion V2 = new(2);
-
     /// <summary>The OpenAPI documents, one per version, in the order the API reference lists them.</summary>
-    public static readonly string[] Documents = ["v1", "v2"];
+    public static readonly string[] Documents = ["v1"];
 
-    /// <summary>The route prefix every versioned group starts with: <c>/v1</c>, <c>/v2</c>.</summary>
+    /// <summary>The route prefix every versioned group starts with: <c>/v1</c>.</summary>
     public const string Prefix = "/v{version:apiVersion}";
 
     /// <summary>A group under <see cref="Prefix"/> that serves <paramref name="versions"/>.</summary>

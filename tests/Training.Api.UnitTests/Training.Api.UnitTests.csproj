@@ -25,12 +25,12 @@
       need depends on the options, and generated usings are never reported as unused.
     -->
     <Using Include="Training.Api.Common" />
-    <Using Include="Training.Api.Features.Notes" />
+    <Using Include="Training.Api.Features.Courses" />
     <Using Include="Training.Application.Common" />
-    <Using Include="Training.Application.Notes" />
+    <Using Include="Training.Application.Courses" />
     <Using Include="Training.Domain.Common" />
-    <Using Include="Training.Domain.Notes" />
-    <Using Include="Training.Infrastructure.Notes" />
+    <Using Include="Training.Domain.Courses" />
+    <Using Include="Training.Infrastructure.Courses" />
   </ItemGroup>
 
 </Project>

@@ -23,12 +23,10 @@ public sealed class ImpersonationTests(ApiFactory api)
         var session = await StartAsync(admin, await IdOfAsync(alice.Email));
         using var support = ClientWith(session.AccessToken);
 
-        var created = await support.PostAsJsonAsync("/v1/notes", new { title = "Fixed by support" }, Token);
-        var note = (await created.Content.ReadFromJsonAsync<NoteResponse>(Token))!;
-        var seenByAlice = await alice.Client.GetAsync($"/v1/notes/{note.Id}", Token);
-        var audit = await admin.Client.GetFromJsonAsync<PagedResult<AdminAuditEntryResponse>>($"/v1/admin/audit?entityType=Note&entityId={note.Id}", Token);
+        var file = await TestFiles.UploadOkAsync(support, TestFiles.Png(), "fixed-by-support.png");
+        var seenByAlice = await alice.Client.GetAsync($"/v1/files/{file.Id}", Token);
+        var audit = await admin.Client.GetFromJsonAsync<PagedResult<AdminAuditEntryResponse>>($"/v1/admin/audit?entityType=StoredFile&entityId={file.Id}", Token);
 
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         Assert.Equal(HttpStatusCode.OK, seenByAlice.StatusCode);
         var entry = Assert.Single(audit!.Items);
         Assert.Equal(await IdOfAsync(alice.Email), entry.ActorId);
@@ -69,7 +67,7 @@ public sealed class ImpersonationTests(ApiFactory api)
         var expired = await StartAsync(admin, aliceId);
         using var endedClient = ClientWith(ended.AccessToken);
         using var expiredClient = ClientWith(expired.AccessToken);
-        Assert.Equal(HttpStatusCode.OK, (await endedClient.GetAsync("/v1/notes", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await endedClient.GetAsync("/v1/organizations", Token)).StatusCode);
 
         (await admin.Client.DeleteAsync($"/v1/admin/impersonation/{ended.SessionId}", Token)).EnsureSuccessStatusCode();
         await using (var scope = api.Services.CreateAsyncScope())
@@ -79,8 +77,8 @@ public sealed class ImpersonationTests(ApiFactory api)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)), Token);
         }
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await endedClient.GetAsync("/v1/notes", Token)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await expiredClient.GetAsync("/v1/notes", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await endedClient.GetAsync("/v1/organizations", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await expiredClient.GetAsync("/v1/organizations", Token)).StatusCode);
         var sessions = await admin.Client.GetFromJsonAsync<PagedResult<ImpersonationSessionResponse>>($"/v1/admin/impersonation?userId={aliceId}", Token);
         Assert.Contains(sessions!.Items, session => session.Id == ended.SessionId && session.EndedAt is not null);
         alice.Client.Dispose();
@@ -119,8 +117,8 @@ public sealed class ImpersonationTests(ApiFactory api)
         var session = await StartAsync(admin, await IdOfAsync(alice.Email));
         using var support = ClientWith(session.AccessToken);
 
-        var inClosed = await support.GetInAsync(closed.Id, "/v1/notes");
-        var inOpen = await support.GetInAsync(open.Id, "/v1/notes");
+        var inClosed = await support.GetInAsync(closed.Id, "/v1/courses");
+        var inOpen = await support.GetInAsync(open.Id, "/v1/courses");
 
         Assert.Equal(HttpStatusCode.Forbidden, inClosed.StatusCode);
         Assert.Equal(HttpStatusCode.OK, inOpen.StatusCode);

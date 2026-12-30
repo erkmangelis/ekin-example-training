@@ -11,7 +11,7 @@ namespace Training.Api.IntegrationTests.Billing;
 public sealed class StripeBillingTests(ApiFactory api)
 {
     public const string WebhookSecret = "whsec_test_secret_for_integration_tests";
-    public const string ProPrice = "price_test_pro";
+    public const string ProPrice = "price_test_team";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -23,7 +23,7 @@ public sealed class StripeBillingTests(ApiFactory api)
         var session = $"cs_test_{Guid.NewGuid():N}";
         api.BillingApi.Respond(HttpMethod.Post, "/v1/checkout/sessions", $$"""{"id":"{{session}}","url":"https://checkout.stripe.com/c/pay/{{session}}"}""");
 
-        var response = await alice.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "pro" }, Token);
+        var response = await alice.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "team" }, Token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.EndsWith(session, (await response.Content.ReadFromJsonAsync<CheckoutResponse>(Token))!.Url, StringComparison.Ordinal);
@@ -42,7 +42,7 @@ public sealed class StripeBillingTests(ApiFactory api)
         var organization = (await alice.Client.CreateOrganizationAsync()).Id;
         (await bob.Client.AcceptAsync(await alice.Client.InviteAsync(organization, bob.Email, OrganizationRoles.Admin))).EnsureSuccessStatusCode();
 
-        var byAdmin = await bob.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "pro" }, Token);
+        var byAdmin = await bob.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "team" }, Token);
         var freePlan = await alice.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "free" }, Token);
 
         Assert.Equal(HttpStatusCode.Forbidden, byAdmin.StatusCode);
@@ -62,7 +62,7 @@ public sealed class StripeBillingTests(ApiFactory api)
         var billing = await alice.Client.GetFromJsonAsync<BillingResponse>($"/v1/organizations/{organization}/billing", Token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(("pro", "active", "stripe"), (billing!.Plan.Id, billing.Status, billing.Provider));
+        Assert.Equal(("team", "active", "stripe"), (billing!.Plan.Id, billing.Status, billing.Provider));
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_900_000_000), billing.CurrentPeriodEnd);
         alice.Client.Dispose();
     }
@@ -95,7 +95,7 @@ public sealed class StripeBillingTests(ApiFactory api)
         (await SendWebhookAsync("customer.subscription.updated", subscription)).EnsureSuccessStatusCode();
         var billing = await alice.Client.GetFromJsonAsync<BillingResponse>($"/v1/organizations/{organization}/billing", Token);
 
-        Assert.Equal(("pro", "past_due"), (billing!.Plan.Id, billing.Status));
+        Assert.Equal(("team", "past_due"), (billing!.Plan.Id, billing.Status));
         alice.Client.Dispose();
     }
 
@@ -145,7 +145,7 @@ public sealed class StripeBillingTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
         var billing = (await cancelled.Content.ReadFromJsonAsync<BillingResponse>(Token))!;
         Assert.True(billing.CancelAtPeriodEnd);
-        Assert.Equal("pro", billing.Plan.Id);
+        Assert.Equal("team", billing.Plan.Id);
         Assert.Contains("cancel_at_period_end=true", api.BillingApi.To(HttpMethod.Post, $"/v1/subscriptions/{subscription}").Single().Body, StringComparison.Ordinal);
         Assert.Equal("https://billing.stripe.com/p/session/test", (await portal.Content.ReadFromJsonAsync<PortalResponse>(Token))!.Url);
         alice.Client.Dispose();
@@ -159,7 +159,7 @@ public sealed class StripeBillingTests(ApiFactory api)
         var organization = (await alice.Client.CreateOrganizationAsync()).Id;
         (await SendWebhookAsync("customer.subscription.created", Subscribe(organization, "active"))).EnsureSuccessStatusCode();
 
-        var checkout = await alice.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "pro" }, Token);
+        var checkout = await alice.Client.PostAsJsonAsync($"/v1/organizations/{organization}/billing/checkout", new { planId = "team" }, Token);
         var assigned = await admin.Client.PutAsJsonAsync($"/v1/admin/organizations/{organization}/plan", new { planId = BillingTests.TinyPlan }, Token);
 
         Assert.Equal(HttpStatusCode.Conflict, checkout.StatusCode);

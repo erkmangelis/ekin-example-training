@@ -1,7 +1,8 @@
 # Load testing
 
-`loadtest/notes.js` is a [k6](https://grafana.com/docs/k6/latest/) script. Each virtual user
-creates a note, reads it and lists notes, over and over. It fails when:
+`loadtest/training.js` is a [k6](https://grafana.com/docs/k6/latest/) script. Each virtual user
+lists the company's courses, opens a published one and marks one of its readings done, over and
+over. It fails when:
 
 - more than 1% of requests fail,
 - the 95th percentile response time is over 500 ms, or
@@ -18,22 +19,24 @@ measured: one client from one IP hits it in seconds):
 ```bash
 echo "RATE_LIMITING_ENABLED=false" >> .env
 docker compose up -d --build
-docker run --rm -i --network host grafana/k6:2.4.0 run - < loadtest/notes.js
+docker run --rm -i --network host grafana/k6:2.4.0 run - < loadtest/training.js
 ```
 
-Change the load with `-e`: `docker run --rm -i --network host -e VUS=50 -e DURATION=2m grafana/k6:2.4.0 run - < loadtest/notes.js`.
-With k6 installed, `k6 run -e VUS=50 loadtest/notes.js` does the same.
+Change the load with `-e`: `docker run --rm -i --network host -e VUS=50 -e DURATION=2m grafana/k6:2.4.0 run - < loadtest/training.js`.
+With k6 installed, `k6 run -e VUS=50 loadtest/training.js` does the same.
 
-The notes endpoints need a caller. Pass a bearer token (`-e TOKEN=...`) or an API key with the
-`notes:read` and `notes:write` scopes (`-e API_KEY=...`). Without either, the script measures only
-`/health/ready`, which is what CI does.
+The course endpoints need a member of a company: pass a bearer token (`-e TOKEN=...`) and the
+company's id (`-e COMPANY=...`); the company needs a published course with a reading. API keys do
+not reach training endpoints. Without both, the script measures only `/health/ready`, which is what
+CI does.
 
 Put rate limiting back on (`RATE_LIMITING_ENABLED=true`, or remove the line) when you are done.
 
 ## A measured number
 
 On a 4 vCPU cloud machine, with the Release build in Docker, PostgreSQL 18 in Docker on the same
-machine, no sign-in and the memory cache, 20 virtual users for 30 seconds:
+machine, no sign-in and the memory cache, 20 virtual users for 30 seconds (measured on Ekin's notes
+example before it became this app; the training flow has not been measured):
 
 | Requests | Requests per second | p95 response time | Failed |
 | --- | --- | --- | --- |

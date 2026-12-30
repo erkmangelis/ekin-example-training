@@ -1,0 +1,39 @@
+/* The Ekin example bar, in Ekin's own colours (getekin.dev): soil, leaf green and seed gold. */
+.ekin-bar { background: #0f0c09; color: #f1ebdd; font-size: 0.88rem; border-bottom: 1px solid #2a1f17; }
+.ekin-bar-inner { max-width: 1240px; margin: 0 auto; padding: 7px 16px; display: flex; align-items: center; gap: 12px; }
+.ekin-bar-text { flex: 1; min-width: 0; line-height: 1.35; }
+.ekin-bar-text strong { color: #f6cf77; font-weight: 600; }
+.ekin-bar-sub { color: #c9bda6; }
+.ekin-bar-actions { display: flex; gap: 6px; align-items: center; }
+.ekin-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #3d2f22; background: transparent; color: #f1ebdd; cursor: pointer; font-size: 0.84rem; font-weight: 550; }
+.ekin-btn svg { width: 16px; height: 16px; }
+.ekin-btn:hover { background: #241b14; }
+.ekin-btn.strong { background: #1f4d3a; border-color: #1f4d3a; }
+.ekin-btn.strong:hover { background: #2a6149; }
+.ekin-btn.icon { width: 30px; padding: 0; justify-content: center; font-size: 1.15rem; border-color: transparent; color: #c9bda6; }
+.ekin-btn:focus-visible { outline: 2px solid #e0b04a; outline-offset: 2px; }
+.ekin-count { background: #e0b04a; color: #0f0c09; border-radius: 999px; padding: 0 6px; font-size: 0.72rem; font-weight: 700; line-height: 1.5; }
+.ekin-pill { position: fixed; left: 14px; bottom: 14px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px; border: 1px solid #3d2f22; background: #0f0c09; color: #f1ebdd; font-size: 0.82rem; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+.ekin-pill:focus-visible { outline: 2px solid #e0b04a; outline-offset: 2px; }
+@media (max-width: 760px) {
+  .ekin-bar-sub { display: none; }
+  .ekin-bar-actions .ekin-btn span:not(.ekin-count) { display: none; }
+  .ekin-bar-inner { padding: 6px 12px; gap: 10px; }
+}
+.ekin-about h3 { font-family: var(--sans); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.ekin-code { display: flex; align-items: flex-start; gap: 6px; background: #0f0c09; color: #e8dcc4; border-radius: 10px; padding: 12px 8px 12px 14px; }
+.ekin-code code { flex: 1; font-size: 0.82rem; line-height: 1.6; word-break: normal; overflow-wrap: normal; }
+.ekin-code .btn { color: #e8dcc4; }
+.ekin-code .btn:hover { background: #241b14; }
+.ekin-options { margin: 0; display: grid; gap: 12px; }
+.ekin-options dt code { font-size: 0.82rem; background: var(--surface-2); padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+.ekin-options dd { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+.ekin-inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ekin-inbox button { width: 100%; text-align: left; display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.ekin-inbox button:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.ekin-mail { white-space: pre-wrap; background: var(--surface-2); border-radius: 10px; padding: 16px; font-size: 0.92rem; line-height: 1.6; }
+.ekin-devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ekin-devices li { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
+.ekin-modes { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 3px; gap: 2px; justify-self: start; }
+.ekin-modes button { border: 0; background: transparent; padding: 4px 10px; border-radius: 7px; cursor: pointer; font-size: 0.84rem; font-weight: 550; color: var(--muted); }
+.ekin-modes button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }

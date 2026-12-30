@@ -7,21 +7,14 @@ namespace Training.Api.Data;
 internal sealed partial class DevelopmentSeeder(
     AppDbContext db,
     UserManager<AppUser> users,
-    OrganizationDirectory organizations,
-    TenantContext tenant,
+    SampleData samples,
     IConfiguration configuration,
-    TimeProvider time,
     ILogger<DevelopmentSeeder> logger)
 {
     public const string UserEmail = "dev@example.com";
 
     public async Task SeedAsync(CancellationToken cancellationToken)
     {
-        if (await db.Notes.IgnoreQueryFilters([SoftDelete.Filter, TenantFilter.Name]).AnyAsync(cancellationToken))
-        {
-            return;
-        }
-
         // The password comes from user secrets: dotnet user-secrets set DevelopmentSeed:UserPassword "<password>"
         var password = configuration["DevelopmentSeed:UserPassword"];
         if (string.IsNullOrEmpty(password))
@@ -44,27 +37,20 @@ internal sealed partial class DevelopmentSeeder(
             await users.AddToRoleAsync(user, Roles.Admin);
         }
 
-        var ownerId = user.Id;
-        // The notes go to the user's personal organization, the one a request that names none uses.
-        tenant.Enter((await organizations.PersonalMembershipAsync(ownerId, cancellationToken)).OrganizationId);
-        var now = time.GetUtcNow();
-        string[] titles = ["Welcome", "Try the API reference at /scalar", "Delete this seed data when you start"];
-        for (var i = 0; i < titles.Length; i++)
+        // A sample company with courses, the same one the demo gives each visitor.
+        var ownsCompany = await db.Memberships.Where(membership => membership.UserId == user.Id && membership.Role == OrganizationRoles.Owner)
+            .Join(db.Organizations.Where(organization => organization.DatabaseName != null), membership => membership.OrganizationId, organization => organization.Id, (_, organization) => organization.Id)
+            .AnyAsync(cancellationToken);
+        if (!ownsCompany)
         {
-            var createdAt = now.AddMinutes(-i);
-            db.Notes.Add(new Note
-            {
-                Id = Guid.CreateVersion7(createdAt),
-                OwnerId = ownerId,
-                Title = titles[i],
-                Content = "Development seed data.",
-                CreatedAt = createdAt,
-            });
+            // The other people get accounts without a password: they fill the report but cannot sign in.
+            var company = SampleContent.Larkspur;
+            var people = await samples.EnsurePeopleAsync(company, person => $"{person.Key}@larkspur.example", password: null, cancellationToken);
+            people[company.People.First(person => person.Role == OrganizationRoles.Owner).Key] = user.Id;
+            await samples.CreateCompanyAsync(company, people, cancellationToken);
         }
-
-        await db.SaveChangesAsync(cancellationToken);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Development seed skipped: set DevelopmentSeed:UserPassword in user secrets to create " + UserEmail + " with sample notes.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Development seed skipped: set DevelopmentSeed:UserPassword in user secrets to create " + UserEmail + " with a sample company.")]
     private static partial void LogSeedSkipped(ILogger logger);
 }

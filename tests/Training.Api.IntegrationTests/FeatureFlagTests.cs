@@ -7,22 +7,22 @@ namespace Training.Api.IntegrationTests;
 public sealed class FeatureFlagTests(ApiFactory api)
 {
     [Fact]
-    public async Task The_export_is_on_by_default()
+    public async Task The_assistant_is_on_by_default()
     {
         using var client = await ClientAsync(api);
 
-        var response = await client.GetAsync("/v1/notes/export", TestContext.Current.CancellationToken);
+        var response = await client.GetAsync("/v1/ai/usage", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
-    public async Task Turning_the_flag_off_hides_the_export()
+    public async Task Turning_the_flag_off_hides_the_assistant()
     {
-        await using var factory = api.WithWebHostBuilder(builder => builder.UseSetting($"FeatureManagement:{FeatureFlags.NoteExport}", "false"));
+        await using var factory = api.WithWebHostBuilder(builder => builder.UseSetting($"FeatureManagement:{FeatureFlags.Ai}", "false"));
         using var client = await ClientAsync(factory);
 
-        var response = await client.GetAsync("/v1/notes/export", TestContext.Current.CancellationToken);
+        var response = await client.GetAsync("/v1/ai/usage", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

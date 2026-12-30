@@ -7,8 +7,8 @@ using Pgvector;
 namespace Training.Api.Features.Ai;
 
 /// <summary>
-/// A note as retrieval knows it: its text and who may find it, copied by <see cref="RetrievalIndexer"/>
-/// whenever the note changes, and waiting (<see cref="Status"/>) until the indexing loop has cut it into
+/// A lesson as retrieval knows it: its text and who may find it, copied by <see cref="RetrievalProjection"/>
+/// whenever a published course changes, and waiting (<see cref="Status"/>) until the indexing loop has cut it into
 /// chunks and embedded them. Embedding calls a model, which is slow and can fail, so it never runs
 /// inside the request that saved the note.
 /// </summary>
@@ -136,23 +136,8 @@ internal sealed class RetrievalDbContextFactory : IDesignTimeDbContextFactory<Re
     }
 }
 
-/// <summary>What retrieval keeps of one note.</summary>
+/// <summary>What retrieval keeps of one lesson: its id, company, title and text (no owner: every member may find it).</summary>
 internal sealed record RetrievalEntry(Guid Id, Guid? OrganizationId, string? OwnerId, string Title, string? Body);
-
-/// <summary>
-/// Keeps the sources in step with the notes: every note change the app publishes (see
-/// <see cref="AppEvents"/>) queues the note to be embedded again, and a deleted note's chunks go at once.
-/// </summary>
-internal sealed class RetrievalIndexer(RetrievalProjection projection, ITenantContext tenant) : IAppEventSink
-{
-    public Task HandleAsync(AppEvent appEvent, DateTimeOffset occurredAt, CancellationToken cancellationToken) => appEvent switch
-    {
-        { Type: AppEventTypes.NoteCreated or AppEventTypes.NoteUpdated, Data: NoteResponse note } =>
-            projection.UpsertAsync([new RetrievalEntry(note.Id, tenant.OrganizationId, appEvent.UserId, note.Title, note.Content)], cancellationToken),
-        { Type: AppEventTypes.NoteDeleted, Data: NoteDeletedEvent deleted } => projection.RemoveAsync([deleted.Id], cancellationToken),
-        _ => Task.CompletedTask,
-    };
-}
 
 /// <summary>Writes the sources. The one place that changes them, for the indexer and the rebuild alike.</summary>
 internal sealed class RetrievalProjection(RetrievalDbContext db, TimeProvider time)

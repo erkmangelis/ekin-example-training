@@ -34,7 +34,9 @@ public sealed record AssignPlanRequest
 /// <param name="Features">What it includes.</param>
 /// <param name="Limits">How much of each meter it allows; a meter left out has no limit.</param>
 /// <param name="Purchasable">Whether an organization can subscribe to it through checkout.</param>
-public sealed record PlanResponse(string Id, string Name, IReadOnlyList<string> Features, IReadOnlyDictionary<string, long> Limits, bool Purchasable);
+/// <param name="MonthlyPrice"></param>
+/// <param name="Currency"></param>
+public sealed record PlanResponse(string Id, string Name, IReadOnlyList<string> Features, IReadOnlyDictionary<string, long> Limits, bool Purchasable, decimal? MonthlyPrice, string Currency);
 
 /// <param name="Meter">What is counted.</param>
 /// <param name="Used">How much is used: this month for a monthly meter, right now otherwise.</param>
@@ -74,8 +76,14 @@ internal static class BillingEndpoints
         services.AddScoped<Entitlements>();
         // Retrying a POST could start two checkouts, so only reads are retried (the default).
         services.AddOutboundClient<StripeBilling, StripeBilling>(StripeBilling.ClientName, StripeBilling.ApiHost);
-        services.AddTransient<IBillingProvider>(provider => provider.GetRequiredService<StripeBilling>());
+        services.AddOptions<SimulatedBillingOptions>().BindConfiguration(SimulatedBillingOptions.SectionName);
+        services.AddSingleton<SimulatedBilling>();
+        // Stripe when it has keys; the simulation when it has none and the simulation is allowed.
+        services.AddTransient<IBillingProvider>(provider => provider.GetRequiredService<PlanCatalog>().Simulating
+            ? provider.GetRequiredService<SimulatedBilling>()
+            : provider.GetRequiredService<StripeBilling>());
         services.AddScoped<SubscriptionSync>();
+        services.AddScoped<UsageCounters>();
         return builder;
     }
 
@@ -92,6 +100,8 @@ internal static class BillingEndpoints
         // Support signed in as a member never spends the customer's money.
         organization.MapPost("/checkout", CheckoutAsync).NotWhileImpersonating().WithName("StartCheckout").WithSummary("Start paying for a plan (owners)");
         organization.MapPost("/cancel", CancelAsync).NotWhileImpersonating().WithName("CancelSubscription").WithSummary("Stop the subscription renewing (owners)");
+        // The simulated checkout page's "pay" button; answers 404 unless payments are simulated.
+        billing.MapPost("/simulated/{session}/pay", SimulatedBilling.PayAsync).RequireAuthorization().NotWhileImpersonating().ExcludeFromDescription().WithName("PaySimulatedCheckout");
         organization.MapPost("/portal", PortalAsync).NotWhileImpersonating().WithName("OpenBillingPortal").WithSummary("Get a link to Stripe's customer portal (owners)");
 
         return routes;
@@ -131,6 +141,7 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
+        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -139,7 +150,7 @@ internal static class BillingEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
     }
 
     private static async Task<Results<Ok<BillingResponse>, NotFound>> GetAnyAsync(
@@ -148,6 +159,7 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
+        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -156,7 +168,7 @@ internal static class BillingEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
     }
 
     /// <summary>
@@ -171,6 +183,7 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
+        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -213,7 +226,7 @@ internal static class BillingEndpoints
             return Changed();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
     }
 
     private static async Task<Results<Ok<CheckoutResponse>, NotFound, ProblemHttpResult, ValidationProblem>> CheckoutAsync(
@@ -290,6 +303,7 @@ internal static class BillingEndpoints
         PlanCatalog plans,
         IBillingProvider provider,
         SubscriptionSync sync,
+        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -329,7 +343,7 @@ internal static class BillingEndpoints
             return ProviderFailed();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
     }
 
     /// <summary>
@@ -457,16 +471,22 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
+        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         var subscription = await billing.Subscriptions.AsNoTracking().FirstOrDefaultAsync(item => item.OrganizationId == id, cancellationToken);
         var plan = Entitlements.EffectivePlan(subscription, plans);
         var monthly = await entitlements.MonthlyUsageAsync(id, cancellationToken);
-        var seats = await SeatsUsedAsync(db, id, time.GetUtcNow(), cancellationToken);
-        var usage = Meters.All.Select(meter => Meters.Monthly.Contains(meter, StringComparer.Ordinal)
-            ? new UsageResponse(meter, monthly.GetValueOrDefault(meter), plan.LimitFor(meter), Monthly: true)
-            : new UsageResponse(meter, seats, plan.LimitFor(meter), Monthly: false));
+        var usage = new List<UsageResponse>();
+        foreach (var meter in Meters.All)
+        {
+            // Ekin reported the seat count for every meter that is not monthly; each now has its own count.
+            usage.Add(Meters.Monthly.Contains(meter, StringComparer.Ordinal)
+                ? new UsageResponse(meter, monthly.GetValueOrDefault(meter), plan.LimitFor(meter), Monthly: true)
+                : new UsageResponse(meter, meter == Meters.Members ? await SeatsUsedAsync(db, id, time.GetUtcNow(), cancellationToken) : await counters.CountAsync(meter, id, cancellationToken), plan.LimitFor(meter), Monthly: false));
+        }
+
         return new BillingResponse(
             ToResponse(plan),
             subscription is null ? "active" : StatusName(subscription.Status),
@@ -476,7 +496,7 @@ internal static class BillingEndpoints
             [.. usage]);
     }
 
-    private static PlanResponse ToResponse(Plan plan) => new(plan.Id, plan.Name, plan.Features, plan.Limits, plan.Purchasable);
+    private static PlanResponse ToResponse(Plan plan) => new(plan.Id, plan.Name, plan.Features, plan.Limits, plan.Purchasable, plan.MonthlyPrice, plan.Currency);
 
     private static string StatusName(SubscriptionStatus status) => status switch
     {

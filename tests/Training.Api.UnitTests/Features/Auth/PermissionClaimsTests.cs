@@ -9,7 +9,7 @@ public sealed class PermissionClaimsTests
     {
         var principal = await TransformAsync(Roles.Auditor);
 
-        Assert.True(principal.HasClaim(Permissions.ClaimType, Permissions.NotesReadAll));
+        Assert.True(principal.HasClaim(Permissions.ClaimType, Permissions.UsersRead));
     }
 
     [Fact]

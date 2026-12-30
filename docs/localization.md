@@ -5,19 +5,22 @@ The API answers in the language the client asks for with `Accept-Language`, from
 `Content-Language` on the response says which one it got.
 
 ```http
-GET /v1/notes/00000000-0000-0000-0000-000000000000
+GET /v1/courses/00000000-0000-0000-0000-000000000000
+Authorization: Bearer <token>
+X-Organization-Id: <company id>
 Accept-Language: tr-TR,tr;q=0.9
 
 HTTP/1.1 404 Not Found
 Content-Language: tr
-{ "title": "Bulunamadı", "status": 404, ... }
+{ "title": "Eğitim bulunamadı", "status": 404, ... }
 ```
 
 ## What is translated
 
 Problem responses: their `title`, their `detail` and every validation error. That covers what the
 framework writes ("Not Found", "The Title field is required.") and what features write
-("A note with this title already exists.").
+("Someone changed this course at the same time. Reload it and try again."), including the course
+rules with their values ("Lesson 2 needs a video.", from `CourseRules`).
 
 Code keeps writing English. `Localization.Translate`, run on every problem response, looks the
 English text up in `src/Training.Api/Resources/Messages.resx` and swaps in the caller's language

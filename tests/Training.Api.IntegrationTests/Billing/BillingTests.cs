@@ -10,7 +10,7 @@ public sealed class BillingTests(ApiFactory api)
     /// <summary>The default plan in tests: everything, no limits, so other tests never meet a plan.</summary>
     public const string UnlimitedPlan = "unlimited";
 
-    /// <summary>No features, two notes a month, two seats.</summary>
+    /// <summary>No features, two courses, two seats.</summary>
     public const string TinyPlan = "tiny";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -22,8 +22,8 @@ public sealed class BillingTests(ApiFactory api)
 
         var plans = await anonymous.GetFromJsonAsync<PlanResponse[]>("/v1/billing/plans", Token);
 
-        Assert.Contains(plans!, plan => plan.Id == TinyPlan && plan.Limits[Meters.Notes] == 2);
-        Assert.Contains(plans!, plan => plan.Id == UnlimitedPlan && plan.Features.Contains(PlanFeatures.NoteExport));
+        Assert.Contains(plans!, plan => plan.Id == TinyPlan && plan.Limits[Meters.Courses] == 2);
+        Assert.Contains(plans!, plan => plan.Id == UnlimitedPlan && plan.Features.Contains(PlanFeatures.Ai));
     }
 
     [Fact]
@@ -38,7 +38,8 @@ public sealed class BillingTests(ApiFactory api)
         Assert.Equal("active", billing.Status);
         Assert.Null(billing.Provider);
         Assert.Equal(1, billing.Usage.Single(usage => usage.Meter == Meters.Members).Used);
-        Assert.Equal(0, billing.Usage.Single(usage => usage.Meter == Meters.Notes).Used);
+        Assert.Equal(0, billing.Usage.Single(usage => usage.Meter == Meters.Courses).Used);
+        Assert.Equal(0, billing.Usage.Single(usage => usage.Meter == Meters.VideoStorage).Used);
         alice.Client.Dispose();
     }
 
@@ -62,20 +63,21 @@ public sealed class BillingTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task A_plans_monthly_note_limit_refuses_the_next_note_with_402()
+    public async Task A_plans_course_limit_refuses_the_next_course_with_402()
     {
         var alice = await TestUsers.SignInNewUserAsync(api);
         var organization = await OnPlanAsync(alice, TinyPlan);
 
-        var first = await alice.Client.PostInAsync(organization, "/v1/notes", new { title = $"One {Guid.NewGuid():N}" });
-        var second = await alice.Client.PostInAsync(organization, "/v1/notes", new { title = $"Two {Guid.NewGuid():N}" });
-        var third = await alice.Client.PostInAsync(organization, "/v1/notes", new { title = $"Three {Guid.NewGuid():N}" });
+        var first = await alice.Client.PostCourseAsync(organization, CourseClient.Course());
+        var second = await alice.Client.PostCourseAsync(organization, CourseClient.Course());
+        var third = await alice.Client.PostCourseAsync(organization, CourseClient.Course());
 
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
         Assert.Equal(HttpStatusCode.PaymentRequired, third.StatusCode);
         var problem = await third.Content.ReadFromJsonAsync<JsonElement>(Token);
-        Assert.Equal(Meters.Notes, problem.GetProperty("meter").GetString());
+        Assert.Equal(Meters.Courses, problem.GetProperty("meter").GetString());
+        Assert.Equal("course_limit", problem.GetProperty("code").GetString());
         Assert.Equal(2, problem.GetProperty("limit").GetInt64());
         alice.Client.Dispose();
     }
@@ -88,14 +90,14 @@ public sealed class BillingTests(ApiFactory api)
         var other = await OnPlanAsync(alice, TinyPlan);
         for (var index = 0; index < 2; index++)
         {
-            (await alice.Client.PostInAsync(full, "/v1/notes", new { title = $"Note {Guid.NewGuid():N}" })).EnsureSuccessStatusCode();
+            await alice.Client.CreateCourseAsync(full);
         }
 
-        var inOther = await alice.Client.PostInAsync(other, "/v1/notes", new { title = $"Note {Guid.NewGuid():N}" });
+        var inOther = await alice.Client.PostCourseAsync(other, CourseClient.Course());
         var billing = await alice.Client.GetFromJsonAsync<BillingResponse>($"/v1/organizations/{other}/billing", Token);
 
         Assert.Equal(HttpStatusCode.Created, inOther.StatusCode);
-        Assert.Equal(1, billing!.Usage.Single(usage => usage.Meter == Meters.Notes).Used);
+        Assert.Equal(1, billing!.Usage.Single(usage => usage.Meter == Meters.Courses).Used);
         alice.Client.Dispose();
     }
 
@@ -106,7 +108,7 @@ public sealed class BillingTests(ApiFactory api)
         var organization = await OnPlanAsync(alice, TinyPlan);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
-            alice.Client.PostInAsync(organization, "/v1/notes", new { title = $"Race {Guid.NewGuid():N}" })));
+            alice.Client.PostCourseAsync(organization, CourseClient.Course())));
 
         Assert.Equal(2, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
         Assert.Equal(4, responses.Count(response => response.StatusCode == HttpStatusCode.PaymentRequired));
@@ -114,17 +116,17 @@ public sealed class BillingTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task A_note_that_is_not_created_is_not_counted()
+    public async Task A_deleted_course_frees_its_place()
     {
         var alice = await TestUsers.SignInNewUserAsync(api);
         var organization = await OnPlanAsync(alice, TinyPlan);
-        var title = $"Same {Guid.NewGuid():N}";
-        (await alice.Client.PostInAsync(organization, "/v1/notes", new { title })).EnsureSuccessStatusCode();
+        var first = await alice.Client.CreateCourseAsync(organization);
+        await alice.Client.CreateCourseAsync(organization);
 
-        var duplicate = await alice.Client.PostInAsync(organization, "/v1/notes", new { title });
-        var next = await alice.Client.PostInAsync(organization, "/v1/notes", new { title = $"Other {Guid.NewGuid():N}" });
+        var deleted = await alice.Client.SendInAsync(organization, HttpMethod.Delete, $"/v1/courses/{first.Id}");
+        var next = await alice.Client.PostCourseAsync(organization, CourseClient.Course());
 
-        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(HttpStatusCode.Created, next.StatusCode);
         alice.Client.Dispose();
     }
@@ -136,11 +138,11 @@ public sealed class BillingTests(ApiFactory api)
         var tiny = await OnPlanAsync(alice, TinyPlan);
         var unlimited = (await alice.Client.CreateOrganizationAsync()).Id;
 
-        var refused = await alice.Client.GetInAsync(tiny, "/v1/notes/export");
-        var allowed = await alice.Client.GetInAsync(unlimited, "/v1/notes/export");
+        var refused = await alice.Client.PostInAsync(tiny, "/v1/assistant/questions", new { question = "How do I lift a box?" });
+        var allowed = await alice.Client.PostInAsync(unlimited, "/v1/assistant/questions", new { question = "How do I lift a box?" });
 
         Assert.Equal(HttpStatusCode.PaymentRequired, refused.StatusCode);
-        Assert.Equal(PlanFeatures.NoteExport, (await refused.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("feature").GetString());
+        Assert.Equal(PlanFeatures.Ai, (await refused.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("feature").GetString());
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         alice.Client.Dispose();
     }

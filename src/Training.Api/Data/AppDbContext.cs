@@ -6,12 +6,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Training.Api.Data;
 
 internal sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant)
-    : IdentityDbContext<AppUser>(options), IDataProtectionKeyContext, INotesDbContext, ITenantDbContext
+    : IdentityDbContext<AppUser>(options), IDataProtectionKeyContext, IProgressDbContext, ITenantDbContext
 {
     private static readonly MethodInfo _applyTenantFilter =
         typeof(AppDbContext).GetMethod(nameof(ApplyTenantFilter), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    public DbSet<Note> Notes => Set<Note>();
+    public DbSet<LessonProgress> LessonProgress => Set<LessonProgress>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -55,8 +55,8 @@ internal sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITena
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
-        // The notes table's configuration lives with the notes store, in its own project.
-        modelBuilder.ApplyConfiguration(new NoteConfiguration());
+        // The progress table's configuration lives with its store, in the Infrastructure project.
+        modelBuilder.ApplyConfiguration(new LessonProgressConfiguration());
 
         // Every tenant-owned entity gets the filter here, so a new one cannot be left without it.
         foreach (var entity in modelBuilder.Model.GetEntityTypes().Where(entity => typeof(ITenantOwned).IsAssignableFrom(entity.ClrType)).ToList())
@@ -65,7 +65,7 @@ internal sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITena
         }
     }
 
-    bool INotesDbContext.IsUniqueViolation(DbUpdateException exception) => DatabaseErrors.IsUniqueViolation(exception);
+    bool IProgressDbContext.IsUniqueViolation(DbUpdateException exception) => DatabaseErrors.IsUniqueViolation(exception);
 
     /// <summary>Hides rows of every organization but <see cref="OrganizationId"/>. With no organization named, it hides them all.</summary>
     private void ApplyTenantFilter<TEntity>(ModelBuilder modelBuilder)

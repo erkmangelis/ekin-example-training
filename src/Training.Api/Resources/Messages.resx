@@ -80,33 +80,11 @@
     <value>The {0} field is not a valid fully-qualified http, https, or ftp URL.</value>
     <comment>UrlAttribute's default message.</comment>
   </data>
-  <data name="ValidationNoteSort" xml:space="preserve">
-    <value>Sort by up to {0} of {1}, each optionally prefixed with '-' for descending.</value>
-    <comment>NoteFilter's sort check.</comment>
-  </data>
   <data name="RateLimitTitle" xml:space="preserve">
     <value>Too many requests</value>
   </data>
   <data name="RateLimitDetail" xml:space="preserve">
     <value>The rate limit for this caller was reached. Try again later.</value>
-  </data>
-  <data name="NotePreconditionFailedTitle" xml:space="preserve">
-    <value>Precondition failed</value>
-  </data>
-  <data name="NotePreconditionFailedDetail" xml:space="preserve">
-    <value>If-Match does not name the note's current version. Read it again and reapply your change.</value>
-  </data>
-  <data name="NoteEditConflictTitle" xml:space="preserve">
-    <value>Edit conflict</value>
-  </data>
-  <data name="NoteEditConflictDetail" xml:space="preserve">
-    <value>The note changed since you read it. Read it again and reapply your change.</value>
-  </data>
-  <data name="NoteDuplicateTitleTitle" xml:space="preserve">
-    <value>Duplicate title</value>
-  </data>
-  <data name="NoteDuplicateTitleDetail" xml:space="preserve">
-    <value>A note with this title already exists.</value>
   </data>
   <data name="PlanFeatureTitle" xml:space="preserve">
     <value>Not in your plan</value>
@@ -155,5 +133,107 @@
   </data>
   <data name="BreachedPassword" xml:space="preserve">
     <value>This password has appeared in a data breach, so attackers try it first. Choose another one.</value>
+  </data>
+  <data name="CourseNotFoundTitle" xml:space="preserve">
+    <value>Course not found</value>
+  </data>
+  <data name="CourseNotFoundDetail" xml:space="preserve">
+    <value>There is no such course.</value>
+  </data>
+  <data name="CourseChangedTitle" xml:space="preserve">
+    <value>Course changed</value>
+  </data>
+  <data name="CourseChangedDetail" xml:space="preserve">
+    <value>Someone changed this course at the same time. Reload it and try again.</value>
+  </data>
+  <data name="CourseLimitDetail" xml:space="preserve">
+    <value>This company reached its plan's limit of {0} courses. Upgrade the plan for more.</value>
+  </data>
+  <data name="NotPublishableTitle" xml:space="preserve">
+    <value>Not ready to publish</value>
+  </data>
+  <data name="NotPublishableDetail" xml:space="preserve">
+    <value>The course is not ready to be taken yet: {0}</value>
+  </data>
+  <data name="UnknownVideoTitle" xml:space="preserve">
+    <value>Unknown video</value>
+  </data>
+  <data name="UnknownVideoDetail" xml:space="preserve">
+    <value>A lesson names a video this company does not have.</value>
+  </data>
+  <data name="WrongLessonKindTitle" xml:space="preserve">
+    <value>Wrong kind of lesson</value>
+  </data>
+  <data name="WrongLessonKindDetail" xml:space="preserve">
+    <value>This lesson is not done that way.</value>
+  </data>
+  <data name="CompanyRequiredTitle" xml:space="preserve">
+    <value>Company required</value>
+  </data>
+  <data name="CompanyRequiredDetail" xml:space="preserve">
+    <value>Training happens inside a company. Pick one of your companies, or create one.</value>
+  </data>
+  <data name="EditorsOnlyTitle" xml:space="preserve">
+    <value>Admins only</value>
+  </data>
+  <data name="EditorsOnlyDetail" xml:space="preserve">
+    <value>Only the company's owners and admins can do this.</value>
+  </data>
+  <data name="StorageLimitDetail" xml:space="preserve">
+    <value>This company reached its plan's video storage limit of {0} MB. Upgrade the plan for more.</value>
+  </data>
+  <data name="QuestionLimitDetail" xml:space="preserve">
+    <value>This company used its plan's {0} assistant questions this month. Upgrade the plan for more.</value>
+  </data>
+  <data name="VideoNotFoundTitle" xml:space="preserve">
+    <value>Video not found</value>
+  </data>
+  <data name="VideoNotFoundDetail" xml:space="preserve">
+    <value>There is no such video.</value>
+  </data>
+  <data name="NotAVideoTitle" xml:space="preserve">
+    <value>Not a video</value>
+  </data>
+  <data name="VideoTooLargeDetail" xml:space="preserve">
+    <value>The video is larger than {0} MB.</value>
+  </data>
+  <data name="VideoTypeDetail" xml:space="preserve">
+    <value>Upload an MP4, MOV, WebM or MKV video.</value>
+  </data>
+  <data name="ValidationCourseColor" xml:space="preserve">
+    <value>Color must be one of {0}.</value>
+  </data>
+  <data name="ValidationDuplicateLesson" xml:space="preserve">
+    <value>Two lessons have the same id.</value>
+  </data>
+  <data name="ValidationVideoOnly" xml:space="preserve">
+    <value>Only a video lesson has a video.</value>
+  </data>
+  <data name="ValidationQuizOnly" xml:space="preserve">
+    <value>Only a quiz has questions.</value>
+  </data>
+  <data name="ValidationQuestionPrompt" xml:space="preserve">
+    <value>Each question needs a prompt of up to {0} characters.</value>
+  </data>
+  <data name="ValidationQuestionOptions" xml:space="preserve">
+    <value>Each question needs 2 to {0} options of up to {1} characters.</value>
+  </data>
+  <data name="ValidationQuestionAnswer" xml:space="preserve">
+    <value>The answer must be the index of one of the options.</value>
+  </data>
+  <data name="ValidationDueDays" xml:space="preserve">
+    <value>A required course needs the days members have to finish it.</value>
+  </data>
+  <data name="DemoOnlyTitle" xml:space="preserve">
+    <value>Not in the demo</value>
+  </data>
+  <data name="DemoOnlyDetail" xml:space="preserve">
+    <value>The demo has its own sample companies and people. Sign-ups and new companies are off here.</value>
+  </data>
+  <data name="DemoFullTitle" xml:space="preserve">
+    <value>Demo full</value>
+  </data>
+  <data name="DemoFullDetail" xml:space="preserve">
+    <value>The demo is busy right now. Try again in a few minutes.</value>
   </data>
 </root>

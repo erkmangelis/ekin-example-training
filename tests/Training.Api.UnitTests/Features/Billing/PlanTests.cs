@@ -29,7 +29,7 @@ public sealed class PlanTests
                 options.Plans["pro"].Limits["note"] = 5;
                 break;
             case "negative-limit":
-                options.Plans["pro"].Limits[Meters.Notes] = -1;
+                options.Plans["pro"].Limits[Meters.Courses] = -1;
                 break;
             default:
                 options.Plans["Pro Plan"] = new PlanOptions { Name = "Pro" };
@@ -57,7 +57,7 @@ public sealed class PlanTests
     [InlineData(nameof(SubscriptionStatus.Canceled), "free")]
     public void A_subscription_gives_its_plan_only_while_it_is_active(string status, string expected)
     {
-        var plans = new PlanCatalog(new Monitor(Options()));
+        var plans = new PlanCatalog(new Monitor(Options()), Microsoft.Extensions.Options.Options.Create(new SimulatedBillingOptions()));
 
         Assert.Equal(expected, Entitlements.EffectivePlan(new Subscription { OrganizationId = Guid.NewGuid(), PlanId = "pro", Status = Enum.Parse<SubscriptionStatus>(status) }, plans).Id);
         Assert.Equal("free", Entitlements.EffectivePlan(null, plans).Id);
@@ -68,8 +68,8 @@ public sealed class PlanTests
         DefaultPlan = "free",
         Plans = new(StringComparer.Ordinal)
         {
-            ["free"] = new PlanOptions { Name = "Free", Limits = new(StringComparer.Ordinal) { [Meters.Notes] = 100, [Meters.Members] = 3 } },
-            ["pro"] = new PlanOptions { Name = "Pro", Features = [PlanFeatures.NoteExport], Limits = new(StringComparer.Ordinal) { [Meters.Notes] = 10_000 } },
+            ["free"] = new PlanOptions { Name = "Free", Limits = new(StringComparer.Ordinal) { [Meters.Courses] = 100, [Meters.Members] = 3 } },
+            ["pro"] = new PlanOptions { Name = "Pro", Features = [PlanFeatures.Ai], Limits = new(StringComparer.Ordinal) { [Meters.Courses] = 10_000 } },
         },
     };
 

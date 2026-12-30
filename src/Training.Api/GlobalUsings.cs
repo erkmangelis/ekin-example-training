@@ -1,19 +1,19 @@
 // The project's own namespaces, kept here so every file's using list stays sorted whatever the project is named.
 global using Training.Api.Common;
 global using Training.Api.Data;
+global using Training.Api.Demo;
 global using Training.Api.Features.Ai;
 global using Training.Api.Features.ApiKeys;
 global using Training.Api.Features.Approvals;
 global using Training.Api.Features.Audit;
 global using Training.Api.Features.Auth;
 global using Training.Api.Features.Billing;
-global using Training.Api.Features.Checklists;
 global using Training.Api.Features.Compliance;
+global using Training.Api.Features.Courses;
 global using Training.Api.Features.Files;
 global using Training.Api.Features.GraphQL;
 global using Training.Api.Features.Jobs;
 global using Training.Api.Features.Media;
-global using Training.Api.Features.Notes;
 global using Training.Api.Features.Profiles;
 global using Training.Api.Features.Tenancy;
 global using Training.Api.Infrastructure;

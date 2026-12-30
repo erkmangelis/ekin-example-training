@@ -12,27 +12,27 @@ builder.Services.AddTenancy();
 builder.Services.AddCompliance();
 builder.AddBilling();
 builder.Services.AddScoped<AppEvents>();
-builder.Services.AddNotes();
-builder.Services.AddNoteApi();
-builder.AddChecklists();
+builder.AddCourses();
 builder.AddAi();
 builder.AddGraphQLApi();
 builder.Services.AddFiles();
 builder.AddMedia();
+builder.AddDemo();
 
 var app = builder.Build();
 
 app.UseApiDefaults();
+app.UseDemoGuard();
+app.UseWebApp();
 app.MapHealthEndpoints();
 
 var api = app.NewVersionedApi();
-// Notes is the first feature with a second version.
-api.MapVersionedGroup(ApiVersions.V1, ApiVersions.V2).MapNoteEndpoints();
-
 var v1 = api.MapVersionedGroup(ApiVersions.V1);
+v1.MapVideoEndpoints();
+v1.MapCourseEndpoints();
+v1.MapAssistantEndpoints();
 v1.MapFileEndpoints();
 v1.MapMediaEndpoints();
-v1.MapChecklistEndpoints();
 v1.MapAiEndpoints();
 v1.MapAuthEndpoints();
 v1.MapApiKeyEndpoints();
@@ -40,9 +40,9 @@ v1.MapProfileEndpoints();
 v1.MapOrganizationEndpoints();
 v1.MapComplianceEndpoints();
 v1.MapBillingEndpoints();
+v1.MapDemoEndpoints(app.Configuration);
 
 var admin = v1.MapGroup("/admin").WithTags("Admin");
-admin.MapNoteAdminEndpoints();
 admin.MapAuditAdminEndpoints();
 admin.MapOrganizationAdminEndpoints();
 admin.MapApprovalAdminEndpoints();
@@ -57,6 +57,7 @@ app.MapMediaPlaylists();
 app.MapGraphQLApi();
 
 app.MapJobsDashboard();
+app.MapWebAppFallback();
 
 await app.PrepareDatabaseAsync();
 await app.PrepareStorageAsync();

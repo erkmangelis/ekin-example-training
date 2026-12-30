@@ -26,9 +26,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     // The same image compose runs: PostgreSQL with pgvector.
     private const string PostgresImage = "pgvector/pgvector:1.0.0-pg18";
-    // Every organization's database has its own connection pool, in the shared app and in each app a
-    // test starts next to it: a full run peaks above 80 connections, close to PostgreSQL's default 100.
-    private readonly PostgreSqlContainer _database = new PostgreSqlBuilder(PostgresImage).WithCommand("-c", "max_connections=300").Build();
+    // Every company's database has its own connection pools (EF Core's and Marten's), in the shared app
+    // and in each app a test starts next to it: a full run peaks near 240 connections on a fast machine
+    // and passed 300 on CI's slower one, where more tests overlap. See docs/findings.md.
+    private readonly PostgreSqlContainer _database = new PostgreSqlBuilder(PostgresImage).WithCommand("-c", "max_connections=1000").Build();
 
     internal const string StorageAccessKey = "test-access-key";
     internal const string StorageSecretKey = "test-secret-key";
@@ -116,19 +117,24 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Other tests never meet a plan's limits: the default plan in tests allows everything.
         builder.UseSetting("Billing:DefaultPlan", BillingTests.UnlimitedPlan);
         builder.UseSetting($"Billing:Plans:{BillingTests.UnlimitedPlan}:Name", "Unlimited");
-        builder.UseSetting($"Billing:Plans:{BillingTests.UnlimitedPlan}:Features:0", PlanFeatures.NoteExport);
-        builder.UseSetting($"Billing:Plans:{BillingTests.UnlimitedPlan}:Features:1", PlanFeatures.Ai);
+        builder.UseSetting($"Billing:Plans:{BillingTests.UnlimitedPlan}:Features:0", PlanFeatures.Ai);
         builder.UseSetting($"Billing:Plans:{BillingTests.TinyPlan}:Name", "Tiny");
-        builder.UseSetting($"Billing:Plans:{BillingTests.TinyPlan}:Limits:{Meters.Notes}", "2");
+        builder.UseSetting($"Billing:Plans:{BillingTests.TinyPlan}:Limits:{Meters.Courses}", "2");
         builder.UseSetting($"Billing:Plans:{BillingTests.TinyPlan}:Limits:{Meters.Members}", "2");
+        builder.UseSetting($"Billing:Plans:{BillingTests.TinyPlan}:Limits:{Meters.VideoStorage}", "0");
+        builder.UseSetting($"Billing:Plans:{AssistantTests.OneQuestionPlan}:Name", "One question");
+        builder.UseSetting($"Billing:Plans:{AssistantTests.OneQuestionPlan}:Features:0", PlanFeatures.Ai);
+        builder.UseSetting($"Billing:Plans:{AssistantTests.OneQuestionPlan}:Limits:{Meters.Questions}", "1");
         builder.UseSetting("Billing:Stripe:SecretKey", "sk_test_fake");
         builder.UseSetting("Billing:Stripe:WebhookSecrets:0", StripeBillingTests.WebhookSecret);
-        builder.UseSetting("Billing:Plans:pro:StripePriceId", StripeBillingTests.ProPrice);
+        builder.UseSetting("Billing:Plans:team:StripePriceId", StripeBillingTests.ProPrice);
         // The fake model's price, so tests see costs: a millionth of the currency per input token, two per output token.
         builder.UseSetting($"Ai:Prices:{FakeChatClient.Model}:InputPerMillion", "1");
         builder.UseSetting($"Ai:Prices:{FakeChatClient.Model}:OutputPerMillion", "2");
         builder.UseSetting($"Ai:Prices:{FakeEmbeddingGenerator.Model}:InputPerMillion", "1");
         builder.UseSetting("Ai:Retrieval:IndexIntervalSeconds", "1");
+        // The fake embeddings are cruder than a real model: a question sharing a few words with a lesson is further away.
+        builder.UseSetting("Training:Assistant:MaxDistance", "0.8");
         builder.ConfigureLogging(logging => logging.AddFakeLogging());
         builder.ConfigureTestServices(services =>
         {

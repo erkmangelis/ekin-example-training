@@ -23,13 +23,7 @@ internal static class GraphQLSetup
         builder.Services
             .AddGraphQLServer()
             .AddAuthorization()
-            .AddQueryType<NoteQueryType>()
-            .AddMutationType<NoteMutationType>()
-            .AddType<NoteType>()
-            .AddFiltering()
-            .AddSorting()
-            .AddProjections()
-            .AddDataLoader<NoteByIdDataLoader>()
+            .AddQueryType<TrainingQueryType>()
             // One DbContext per request, as everywhere else: it carries the request's organization.
             // A DbContext runs one query at a time, so resolvers run one after another; the
             // DataLoader still batches.
@@ -54,11 +48,11 @@ internal static class GraphQLSetup
             // The Nitro IDE at /graphql is for development only (see docs/graphql.md for its licence).
             server.Tool.Enable = development;
             server.EnableSchemaRequests = development;
-            // No file uploads: notes have none, and multipart requests are one more way in.
+            // No file uploads: videos go through the REST API, and multipart requests are one more way in.
             server.EnableMultipartRequests = false;
         };
-        // Organizations work as on /v1/notes: the X-Organization-Id header, or the caller's personal one.
-        app.MapGraphQL().WithOptions(options).RequireOrganization();
+        // Companies work as on /v1/courses: the X-Organization-Id header names the company.
+        app.MapGraphQL().WithOptions(options).RequireAuthorization().RequireOrganization();
         return app;
     }
 }

@@ -72,32 +72,11 @@
   <data name="ValidationUrl" xml:space="preserve">
     <value>{0} alanı geçerli bir http, https veya ftp adresi değil.</value>
   </data>
-  <data name="ValidationNoteSort" xml:space="preserve">
-    <value>En fazla {0} alana göre sıralayın ({1}); azalan sıra için alanın önüne '-' koyun.</value>
-  </data>
   <data name="RateLimitTitle" xml:space="preserve">
     <value>Çok fazla istek</value>
   </data>
   <data name="RateLimitDetail" xml:space="preserve">
     <value>Bu istemci için istek sınırına ulaşıldı. Daha sonra tekrar deneyin.</value>
-  </data>
-  <data name="NotePreconditionFailedTitle" xml:space="preserve">
-    <value>Ön koşul sağlanmadı</value>
-  </data>
-  <data name="NotePreconditionFailedDetail" xml:space="preserve">
-    <value>If-Match notun güncel sürümünü göstermiyor. Notu yeniden okuyup değişikliğinizi tekrar uygulayın.</value>
-  </data>
-  <data name="NoteEditConflictTitle" xml:space="preserve">
-    <value>Düzenleme çakışması</value>
-  </data>
-  <data name="NoteEditConflictDetail" xml:space="preserve">
-    <value>Not, siz okuduktan sonra değişti. Yeniden okuyup değişikliğinizi tekrar uygulayın.</value>
-  </data>
-  <data name="NoteDuplicateTitleTitle" xml:space="preserve">
-    <value>Başlık zaten kullanılıyor</value>
-  </data>
-  <data name="NoteDuplicateTitleDetail" xml:space="preserve">
-    <value>Bu başlıkla bir not zaten var.</value>
   </data>
   <data name="PlanFeatureTitle" xml:space="preserve">
     <value>Planınızda yok</value>
@@ -146,5 +125,107 @@
   </data>
   <data name="BreachedPassword" xml:space="preserve">
     <value>Bu parola bir veri sızıntısında yer aldı, bu yüzden saldırganlar önce onu dener. Başka bir parola seçin.</value>
+  </data>
+  <data name="CourseNotFoundTitle" xml:space="preserve">
+    <value>Eğitim bulunamadı</value>
+  </data>
+  <data name="CourseNotFoundDetail" xml:space="preserve">
+    <value>Böyle bir eğitim yok.</value>
+  </data>
+  <data name="CourseChangedTitle" xml:space="preserve">
+    <value>Eğitim değişti</value>
+  </data>
+  <data name="CourseChangedDetail" xml:space="preserve">
+    <value>Bu eğitimi aynı anda başka biri değiştirdi. Yeniden yükleyip tekrar deneyin.</value>
+  </data>
+  <data name="CourseLimitDetail" xml:space="preserve">
+    <value>Bu şirket planının {0} eğitim sınırına ulaştı. Daha fazlası için planı yükseltin.</value>
+  </data>
+  <data name="NotPublishableTitle" xml:space="preserve">
+    <value>Yayına hazır değil</value>
+  </data>
+  <data name="NotPublishableDetail" xml:space="preserve">
+    <value>Eğitim henüz alınmaya hazır değil: {0}</value>
+  </data>
+  <data name="UnknownVideoTitle" xml:space="preserve">
+    <value>Bilinmeyen video</value>
+  </data>
+  <data name="UnknownVideoDetail" xml:space="preserve">
+    <value>Bir ders, bu şirkette olmayan bir videoyu gösteriyor.</value>
+  </data>
+  <data name="WrongLessonKindTitle" xml:space="preserve">
+    <value>Yanlış ders türü</value>
+  </data>
+  <data name="WrongLessonKindDetail" xml:space="preserve">
+    <value>Bu ders bu şekilde tamamlanmaz.</value>
+  </data>
+  <data name="CompanyRequiredTitle" xml:space="preserve">
+    <value>Şirket gerekli</value>
+  </data>
+  <data name="CompanyRequiredDetail" xml:space="preserve">
+    <value>Eğitimler bir şirket içinde yapılır. Şirketlerinizden birini seçin ya da bir şirket oluşturun.</value>
+  </data>
+  <data name="EditorsOnlyTitle" xml:space="preserve">
+    <value>Yalnızca yöneticiler</value>
+  </data>
+  <data name="EditorsOnlyDetail" xml:space="preserve">
+    <value>Bunu yalnızca şirketin sahipleri ve yöneticileri yapabilir.</value>
+  </data>
+  <data name="StorageLimitDetail" xml:space="preserve">
+    <value>Bu şirket planının {0} MB video depolama sınırına ulaştı. Daha fazlası için planı yükseltin.</value>
+  </data>
+  <data name="QuestionLimitDetail" xml:space="preserve">
+    <value>Bu şirket bu ay planındaki {0} asistan sorusunu kullandı. Daha fazlası için planı yükseltin.</value>
+  </data>
+  <data name="VideoNotFoundTitle" xml:space="preserve">
+    <value>Video bulunamadı</value>
+  </data>
+  <data name="VideoNotFoundDetail" xml:space="preserve">
+    <value>Böyle bir video yok.</value>
+  </data>
+  <data name="NotAVideoTitle" xml:space="preserve">
+    <value>Video değil</value>
+  </data>
+  <data name="VideoTooLargeDetail" xml:space="preserve">
+    <value>Video {0} MB'tan büyük.</value>
+  </data>
+  <data name="VideoTypeDetail" xml:space="preserve">
+    <value>MP4, MOV, WebM ya da MKV bir video yükleyin.</value>
+  </data>
+  <data name="ValidationCourseColor" xml:space="preserve">
+    <value>Renk şunlardan biri olmalı: {0}.</value>
+  </data>
+  <data name="ValidationDuplicateLesson" xml:space="preserve">
+    <value>İki dersin kimliği aynı.</value>
+  </data>
+  <data name="ValidationVideoOnly" xml:space="preserve">
+    <value>Yalnızca video dersinin videosu olur.</value>
+  </data>
+  <data name="ValidationQuizOnly" xml:space="preserve">
+    <value>Yalnızca sınavın soruları olur.</value>
+  </data>
+  <data name="ValidationQuestionPrompt" xml:space="preserve">
+    <value>Her sorunun en fazla {0} karakterlik bir metni olmalı.</value>
+  </data>
+  <data name="ValidationQuestionOptions" xml:space="preserve">
+    <value>Her sorunun en fazla {1} karakterlik 2 ile {0} arası seçeneği olmalı.</value>
+  </data>
+  <data name="ValidationQuestionAnswer" xml:space="preserve">
+    <value>Cevap, seçeneklerden birinin sırası olmalı.</value>
+  </data>
+  <data name="ValidationDueDays" xml:space="preserve">
+    <value>Zorunlu bir eğitim için üyelerin onu bitirmesi gereken gün sayısı gerekir.</value>
+  </data>
+  <data name="DemoOnlyTitle" xml:space="preserve">
+    <value>Demoda yok</value>
+  </data>
+  <data name="DemoOnlyDetail" xml:space="preserve">
+    <value>Demonun kendi örnek şirketleri ve kişileri var. Burada kayıt olma ve yeni şirket açma kapalı.</value>
+  </data>
+  <data name="DemoFullTitle" xml:space="preserve">
+    <value>Demo dolu</value>
+  </data>
+  <data name="DemoFullDetail" xml:space="preserve">
+    <value>Demo şu anda yoğun. Birkaç dakika sonra yeniden deneyin.</value>
   </data>
 </root>

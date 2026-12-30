@@ -57,7 +57,7 @@ public sealed class ApiTests(ApiFactory api)
 
         var document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json", TestContext.Current.CancellationToken);
 
-        Assert.True(document.GetProperty("paths").TryGetProperty("/v1/notes", out _));
+        Assert.True(document.GetProperty("paths").TryGetProperty("/v1/courses", out _));
     }
 
     /// <summary>

@@ -3,103 +3,131 @@ using System.Text.Json;
 
 namespace Training.Api.IntegrationTests.GraphQL;
 
-/// <summary>GraphQL reads and writes notes by the same rules as /v1/notes.</summary>
-public sealed class GraphQLTests(ApiFactory api) : IAsyncLifetime
+/// <summary>GraphQL reads the catalogue, a member's learning and the report, in the request's company, by the REST API's rules.</summary>
+public sealed class GraphQLTests(ApiFactory api)
 {
-    private const string Create = "mutation($title: String!) { createNote(input: { title: $title, content: \"Milk\" }) { id title version } }";
+    private const string Catalogue = "{ courses { course { id title status required } myProgress { percent state lessonsDone } } }";
 
-    private HttpClient _client = null!;
-
-    public async ValueTask InitializeAsync() => _client = (await TestUsers.SignInNewUserAsync(api)).Client;
-
-    public ValueTask DisposeAsync()
+    [Fact]
+    public async Task The_catalogue_carries_the_callers_progress()
     {
-        _client.Dispose();
-        return ValueTask.CompletedTask;
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+        var course = await alice.Client.PublishedCourseAsync(company, "Lifting", CourseClient.Reading("One"), CourseClient.Reading("Two"));
+        (await alice.Client.PostInAsync(company, $"/v1/courses/{course.Id}/lessons/{course.Lessons[0].Id}/complete", new { })).EnsureSuccessStatusCode();
+
+        var courses = Data(await PostAsync(alice.Client, company, Catalogue)).GetProperty("courses");
+
+        var row = Assert.Single(courses.EnumerateArray());
+        Assert.Equal(course.Id.ToString(), row.GetProperty("course").GetProperty("id").GetString());
+        Assert.Equal(50, row.GetProperty("myProgress").GetProperty("percent").GetInt32());
+        Assert.Equal("IN_PROGRESS", row.GetProperty("myProgress").GetProperty("state").GetString());
+        alice.Client.Dispose();
     }
 
     [Fact]
-    public async Task A_created_note_can_be_read_and_found_by_a_filter()
+    public async Task Members_see_published_courses_and_admins_see_drafts_too()
     {
-        var title = UniqueTitle();
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+        var bob = await alice.JoinAsync(api, company);
+        await alice.Client.PublishedCourseAsync(company, "Published");
+        await alice.Client.CreateCourseAsync(company, "Draft");
 
-        var created = Data(await PostAsync(_client, Create, new { title })).GetProperty("createNote");
-        var id = created.GetProperty("id").GetString();
-        var one = Data(await PostAsync(_client, "query($id: UUID!) { note(id: $id) { title content } }", new { id }));
-        var page = Data(await PostAsync(
-            _client,
-            "query($title: String!) { notes(where: { title: { eq: $title } }, order: [{ createdAt: DESC }]) { totalCount nodes { id } } }",
-            new { title }));
+        var forAlice = Titles(Data(await PostAsync(alice.Client, company, Catalogue)));
+        var forBob = Titles(Data(await PostAsync(bob.Client, company, Catalogue)));
 
-        Assert.Equal(title, created.GetProperty("title").GetString());
-        Assert.Equal("Milk", one.GetProperty("note").GetProperty("content").GetString());
-        Assert.Equal(1, page.GetProperty("notes").GetProperty("totalCount").GetInt32());
-        Assert.Equal(id, page.GetProperty("notes").GetProperty("nodes")[0].GetProperty("id").GetString());
+        Assert.Equal(["Draft", "Published"], forAlice.Order());
+        Assert.Equal(["Published"], forBob);
+        alice.Client.Dispose();
+        bob.Client.Dispose();
     }
 
     [Fact]
-    public async Task A_duplicate_title_answers_an_error_with_its_code()
+    public async Task My_learning_puts_required_courses_first()
     {
-        var title = UniqueTitle();
-        await PostAsync(_client, Create, new { title });
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+        await alice.Client.PublishedCourseAsync(company, "Optional");
+        var required = await alice.Client.PublishedCourseAsync(company, "Required");
+        (await alice.Client.SendInAsync(company, HttpMethod.Put, $"/v1/courses/{required.Id}/requirement", new { required = true, dueDays = 7 })).EnsureSuccessStatusCode();
 
-        var response = await PostAsync(_client, Create, new { title });
+        var learning = Data(await PostAsync(alice.Client, company, "{ myLearning { course { title required dueAt } } }")).GetProperty("myLearning");
 
-        Assert.Equal("NOTE_DUPLICATE_TITLE", ErrorCode(response));
+        Assert.Equal(["Required", "Optional"], learning.EnumerateArray().Select(item => item.GetProperty("course").GetProperty("title").GetString()));
+        Assert.NotEqual(JsonValueKind.Null, learning[0].GetProperty("course").GetProperty("dueAt").ValueKind);
+        alice.Client.Dispose();
     }
 
     [Fact]
-    public async Task Invalid_input_answers_an_error_with_its_code()
+    public async Task The_report_shows_everyone_to_admins_and_nothing_to_members()
     {
-        var response = await PostAsync(_client, Create, new { title = "" });
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+        var bob = await alice.JoinAsync(api, company);
+        var course = await alice.Client.PublishedCourseAsync(company);
+        (await bob.Client.PostInAsync(company, $"/v1/courses/{course.Id}/lessons/{course.Lessons[0].Id}/complete", new { })).EnsureSuccessStatusCode();
+        const string Report = "{ report { completionPercent people { email role completed } } }";
 
-        Assert.Equal("NOTE_INVALID", ErrorCode(response));
+        var report = Data(await PostAsync(alice.Client, company, Report)).GetProperty("report");
+        var asMember = await PostAsync(bob.Client, company, Report);
+
+        Assert.Equal(50, report.GetProperty("completionPercent").GetInt32());
+        var bobRow = Assert.Single(report.GetProperty("people").EnumerateArray(), person => person.GetProperty("email").GetString() == bob.Email);
+        Assert.Equal(1, bobRow.GetProperty("completed").GetInt32());
+        Assert.Equal("EDITORS_ONLY", ErrorCode(asMember));
+        alice.Client.Dispose();
+        bob.Client.Dispose();
     }
 
     [Fact]
-    public async Task An_update_from_an_old_version_answers_stale()
+    public async Task Another_companys_courses_are_not_listed_for_the_same_person()
     {
-        var created = Data(await PostAsync(_client, Create, new { title = UniqueTitle() })).GetProperty("createNote");
-        const string Update = "mutation($id: UUID!, $title: String!, $version: Long) { updateNote(input: { id: $id, title: $title, version: $version }) { version } }";
-        var id = created.GetProperty("id").GetString();
-        var version = created.GetProperty("version").GetInt64();
-        Data(await PostAsync(_client, Update, new { id, title = UniqueTitle(), version }));
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var first = await alice.Client.CreateCompanyAsync();
+        var second = await alice.Client.CreateCompanyAsync();
+        await alice.Client.PublishedCourseAsync(first, "Only in the first");
 
-        var response = await PostAsync(_client, Update, new { id, title = UniqueTitle(), version });
+        var inSecond = Titles(Data(await PostAsync(alice.Client, second, Catalogue)));
 
-        Assert.Equal("NOTE_STALE", ErrorCode(response));
+        Assert.Empty(inSecond);
+        alice.Client.Dispose();
     }
 
     [Fact]
-    public async Task Owner_and_organization_columns_are_not_in_the_schema()
+    public async Task A_personal_organization_answers_company_required()
     {
-        var response = await PostAsync(_client, "{ notes { nodes { ownerId deletedAt } } }", new { });
+        var alice = await TestUsers.SignInNewUserAsync(api);
+
+        var response = await PostAsync(alice.Client, await alice.Client.PersonalOrganizationIdAsync(), Catalogue);
+
+        Assert.Equal("COMPANY_REQUIRED", ErrorCode(response));
+        alice.Client.Dispose();
+    }
+
+    [Fact]
+    public async Task Answers_and_authors_are_not_in_the_schema()
+    {
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+
+        var response = await PostAsync(alice.Client, company, "{ courses { course { authorId lessons { questions { answer } } } } }");
 
         Assert.False(response.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object);
         Assert.NotEqual(0, response.GetProperty("errors").GetArrayLength());
+        alice.Client.Dispose();
     }
 
     [Fact]
     public async Task Introspection_is_refused_outside_development()
     {
-        var response = await PostAsync(_client, "{ __schema { types { name } } }", new { });
+        var alice = await TestUsers.SignInNewUserAsync(api);
+        var company = await alice.Client.CreateCompanyAsync();
+
+        var response = await PostAsync(alice.Client, company, "{ __schema { types { name } } }");
 
         Assert.True(response.TryGetProperty("errors", out _));
-    }
-
-    [Fact]
-    public async Task Another_users_note_is_null_and_not_listed()
-    {
-        var title = UniqueTitle();
-        var id = Data(await PostAsync(_client, Create, new { title })).GetProperty("createNote").GetProperty("id").GetString();
-        var bob = (await TestUsers.SignInNewUserAsync(api)).Client;
-
-        var one = Data(await PostAsync(bob, "query($id: UUID!) { note(id: $id) { id } }", new { id }));
-        var page = Data(await PostAsync(bob, "query($title: String!) { notes(where: { title: { eq: $title } }) { totalCount } }", new { title }));
-
-        Assert.Equal(JsonValueKind.Null, one.GetProperty("note").ValueKind);
-        Assert.Equal(0, page.GetProperty("notes").GetProperty("totalCount").GetInt32());
-        bob.Dispose();
+        alice.Client.Dispose();
     }
 
     [Fact]
@@ -107,16 +135,19 @@ public sealed class GraphQLTests(ApiFactory api) : IAsyncLifetime
     {
         using var anonymous = api.CreateClient();
 
-        var response = await PostAsync(anonymous, "{ notes { totalCount } }", new { });
+        using var response = await anonymous.PostAsJsonAsync("/graphql", new { query = Catalogue }, TestContext.Current.CancellationToken);
 
-        Assert.StartsWith("AUTH_", ErrorCode(response), StringComparison.Ordinal);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    private static async Task<JsonElement> PostAsync(HttpClient client, string query, object variables)
+    private static async Task<JsonElement> PostAsync(HttpClient client, Guid company, string query)
     {
-        using var response = await client.PostAsJsonAsync("/graphql", new { query, variables }, TestContext.Current.CancellationToken);
+        using var response = await client.SendInAsync(company, HttpMethod.Post, "/graphql", new { query });
         return await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
     }
+
+    private static string?[] Titles(JsonElement data) =>
+        [.. data.GetProperty("courses").EnumerateArray().Select(row => row.GetProperty("course").GetProperty("title").GetString())];
 
     private static JsonElement Data(JsonElement response) =>
         response.TryGetProperty("errors", out var errors)
@@ -125,6 +156,4 @@ public sealed class GraphQLTests(ApiFactory api) : IAsyncLifetime
 
     private static string? ErrorCode(JsonElement response) =>
         response.GetProperty("errors")[0].GetProperty("extensions").GetProperty("code").GetString();
-
-    private static string UniqueTitle() => $"GraphQL {Guid.NewGuid():N}";
 }

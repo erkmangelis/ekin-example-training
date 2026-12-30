@@ -21,8 +21,8 @@ docker compose up -d db
 The compose database listens on `127.0.0.1:5432` only (`POSTGRES_PORT` in `.env` changes the port),
 so `dotnet run` on the same machine can reach it and the network cannot.
 
-In Development the app applies migrations on start (`Database:MigrateOnStartup`) and adds sample
-notes (`Database:SeedDevelopmentData`). Neither runs in any other environment unless you turn it on.
+In Development the app applies migrations on start (`Database:MigrateOnStartup`) and adds a sample
+company with its courses and people (`Database:SeedDevelopmentData`, `DevelopmentSeeder`). Neither runs in any other environment unless you turn it on.
 
 ## Migrations
 
@@ -43,14 +43,16 @@ A unit test fails when the model changes without a migration.
 | `ISoftDeletable` | Turns `Remove` into an update that sets `DeletedAt` and `DeletedBy`. |
 | `IAudited` | Writes an `AuditEntry` in the same transaction: the action, each changed property's value before and after, the actor, the time and the trace id. |
 
-A soft-deletable entity also needs a query filter named `SoftDelete.Filter`, as `NoteConfiguration`
-has, and its unique indexes filtered to rows that are not deleted. Read deleted rows with
+A soft-deletable entity also needs a query filter named `SoftDelete.Filter`, as Ekin's
+notes example had (no entity in this app is soft-deletable: a deleted course is gone, see
+[findings.md](findings.md)), and its unique indexes filtered to rows that are not deleted. Read deleted rows with
 `IgnoreQueryFilters([SoftDelete.Filter])`; restore one by setting `DeletedAt` back to null. A save
 that changes nothing writes no audit entry.
 
 Audit entries hold the values they record, so never mark an entity `IAudited` if it keeps secrets in
-plain properties, and give audited entities keys you set before saving (Notes use
-`Guid.CreateVersion7()`). A note's history is `GET /v1/notes/{id}/history`.
+plain properties, and give audited entities keys you set before saving (`StoredFile`
+uses `Guid.CreateVersion7()`). Courses are Marten documents, which the interceptor never sees, so
+their changes are not in the audit history.
 Roles with the `audit.read` permission read every entry at `GET /v1/admin/audit`.
 
 Soft-deleted rows and audit entries are kept until you delete them. Plan a retention rule (for

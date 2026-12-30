@@ -38,4 +38,18 @@ internal static class TestFiles
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<FileResponse>(TestContext.Current.CancellationToken))!;
     }
+
+    /// <summary>Uploads a small image into <paramref name="organizationId"/>.</summary>
+    public static async Task<FileResponse> UploadInAsync(HttpClient client, Guid organizationId, string fileName = "photo.png")
+    {
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Png());
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(file, "file", fileName);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/files") { Content = form };
+        request.Headers.Add(TenantResolution.HeaderName, organizationId.ToString());
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<FileResponse>(TestContext.Current.CancellationToken))!;
+    }
 }

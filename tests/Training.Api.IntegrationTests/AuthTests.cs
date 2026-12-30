@@ -7,11 +7,11 @@ namespace Training.Api.IntegrationTests;
 public sealed class AuthTests(ApiFactory api)
 {
     [Fact]
-    public async Task Notes_require_a_signed_in_user()
+    public async Task Courses_require_a_signed_in_user()
     {
         using var anonymous = api.CreateClient();
 
-        var response = await anonymous.GetAsync("/v1/notes", TestContext.Current.CancellationToken);
+        var response = await anonymous.GetAsync("/v1/courses", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -89,7 +89,7 @@ public sealed class AuthTests(ApiFactory api)
     public async Task Logs_never_contain_passwords_or_tokens()
     {
         var user = await TestUsers.SignInNewUserAsync(api);
-        await user.Client.GetAsync("/v1/notes", TestContext.Current.CancellationToken);
+        await user.Client.GetAsync("/v1/organizations", TestContext.Current.CancellationToken);
 
         foreach (var record in api.Logs.GetSnapshot())
         {

@@ -1,38 +1,35 @@
 # GraphQL
 
-The notes are also a GraphQL API at `POST /graphql`, for clients that want to choose the fields
-they get and fetch related data in one round trip. It uses [Hot Chocolate](https://chillicream.com/docs/hotchocolate)
-16 (MIT). Mutations go through the same `NoteService` as REST, so validation, ownership, plan limits,
-cache removal, events and messages are the same whichever API changed a note.
+The training's read side is also a GraphQL API at `POST /graphql`, for pages that want to choose the
+fields they get in one round trip. It is built with [Hot Chocolate](https://chillicream.com/docs/hotchocolate)
+16 (MIT). Every change still goes through REST and `CourseService`; GraphQL only reads, through the
+same service, so what a caller may see is the same whichever API they use.
 
 ```graphql
-query {
-  notes(first: 10, where: { title: { contains: "budget" } }, order: [{ createdAt: DESC }]) {
-    totalCount
-    pageInfo { hasNextPage endCursor }
-    nodes { id title createdAt version }
+{
+  courses {
+    course { id title required dueAt lessonCount }
+    myProgress { percent state overdue }
   }
-}
-
-mutation {
-  createNote(input: { title: "From GraphQL", content: "Hello" }) { id version }
+  report {
+    completionPercent
+    people { name role completed overdue courses { courseId percent state } }
+  }
 }
 ```
 
-Send the same bearer token as for REST. Each user sees only their own notes: another user's note
-is `null` and never appears in a list.
-The organization goes in the `X-Organization-Id` header, as for REST.
+Send the same bearer token as for REST, and the company in `X-Organization-Id`. The fields:
 
-## What the schema has
+- `courses`: the company's courses with the caller's progress in each (drafts too, for owners and admins).
+- `myLearning`: the published courses the caller has started or must take, required ones first.
+- `report`: every member's progress in every published course and the share of required training
+  done. Owners and admins only.
 
-- `notes`: cursor paging (`first`, `after`, at most `Paging.MaxPageSize` a page), `where` filters on
-  `title`, `createdAt` and `updatedAt`, `order` on the same fields, and `totalCount`. Only the
-  columns a query asks for are read from the database (projections).
-- `note(id)`: one note, through a DataLoader, so many `note` fields in one request make one query.
-- `createNote`, `updateNote` (with an optional `version` that refuses a stale write) and `deleteNote`.
-
-The `Note` type lists its fields one by one (`NoteTypes.cs`). A new column on the entity does not
-appear in the schema until it is added there, so an owner id or a deleted flag never leaks by accident.
+The resolvers (`TrainingQueries.cs`) return records made for clients (`CourseCard`, `CourseProgress`,
+`PersonProgress`), never the course documents, so a quiz's answers or an author's id can't be asked
+for. The internal resolver class is wrapped by `TrainingQueryType`, an `ObjectType<T>`: Hot Chocolate
+does not infer the schema of an internal class on its own. Enum values are upper case here
+(`PUBLISHED`, `IN_PROGRESS`) where REST says `Published` and `InProgress`.
 
 ## Errors
 
@@ -40,11 +37,8 @@ Failures are GraphQL errors with a code in `extensions.code`:
 
 | Code | When |
 | --- | --- |
-| `NOTE_INVALID` | Input fails validation (title missing or too long) |
-| `NOTE_NOT_FOUND` | No such note, or not yours |
-| `NOTE_DUPLICATE_TITLE` | You already have a note with that title |
-| `NOTE_STALE` | The note changed since the `version` you sent |
-| `NOTE_LIMIT_REACHED` | Your plan's note limit is reached |
+| `COMPANY_REQUIRED` | The request names no company, or a personal organization |
+| `EDITORS_ONLY` | `report` asked for by a member who is not an owner or admin |
 | `AUTH_NOT_AUTHENTICATED` | No valid token (other `AUTH_` codes for other refusals) |
 
 ## Safety limits
@@ -74,6 +68,4 @@ if your clients need them.
 ## Execution
 
 Resolvers run one after another in a request-scoped DI scope (`ExecutionStrategy.Serial`), because
-they share one `DbContext`.
-That DbContext also carries the caller's organization.
-A DbContext can't run two queries at once; the DataLoader keeps this fast by batching.
+they share one `DbContext` and one Marten session, both opened for the caller's company.

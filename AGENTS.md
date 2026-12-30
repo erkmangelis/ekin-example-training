@@ -15,15 +15,25 @@ template with these options:
   Requests name their organization in the `X-Organization-Id` header, or work in the caller's personal one.
 - Billing: plans with features and limits from `Billing:Plans`, paid through Stripe Checkout
   (`src/Training.Api/Features/Billing`).
-- Documents: checklists stored as JSON documents with Marten (`src/Training.Api/Features/Checklists`).
+- Documents: courses stored as JSON documents with Marten, in each company's own database
+  (`src/Training.Infrastructure/Courses`).
 - AI: Microsoft.Extensions.AI over Ollama's OpenAI-compatible API, with usage limits and costs
   recorded per call (`src/Training.Api/Features/Ai`).
-- Retrieval: note chunks embedded into pgvector by a background loop, for similar notes and
-  answers grounded in the caller's notes (`src/Training.Api/Features/Ai/Retrieval*.cs`).
-- GraphQL: Hot Chocolate at `/graphql` (`src/Training.Api/Features/GraphQL`), with paging,
-  filtering and sorting over notes; the Nitro IDE in Development only.
+- Retrieval: published lessons cut into chunks and embedded into pgvector by a background loop, for
+  the assistant's answers grounded in the company's lessons (`src/Training.Api/Features/Ai/Retrieval*.cs`).
+- GraphQL: Hot Chocolate at `/graphql` (`src/Training.Api/Features/GraphQL`): the catalogue with the
+  caller's progress, their learning and the team report; the Nitro IDE in Development only.
 - Media: uploaded video and audio converted by FFmpeg in Hangfire jobs into HLS, MP4 and normalised
   audio, played from storage through signed links (`src/Training.Api/Features/Media`).
+
+It is an example app: training for companies (`docs/needs.md` says what it must do). Each company
+is an organization with a database of its own. Owners and admins make courses of video, reading and
+quiz lessons and make some required with days to finish; members take them and ask the assistant;
+the team report shows who is behind. The web app in `web/` (React, Vite, TypeScript) builds into the
+API's `wwwroot` folder (ignored by git), which the API serves. `src/Training.Api/Demo/` is demo-only
+machinery (both sample companies per visitor) that a real deployment leaves off with
+`Demo:Enabled=false`; keep it out of the training code. What fit in Ekin and what did not:
+`docs/findings.md`.
 
 ## Commands
 
@@ -123,17 +133,26 @@ fits the task instead of improvising:
 - Text from users goes to the model fenced with `Prompts.Data`, after the app's instructions, and
   callers never send system messages. Treat model output as untrusted text: never execute it, never
   give the model tools or data the caller may not use. See `docs/ai.md`.
-- Retrieval reads only the retrieval tables, fed by `RetrievalIndexer` from `AppEvents`; embedding
-  runs in `RetrievalIndexLoop`, never in a request. Every retrieval query filters by owner and
-  organization. Embeddings have `RetrievalDbContext.Dimensions` numbers; changing the embedding
+- Retrieval reads only the retrieval tables, fed by `RetrievalProjection` from `CourseEvents` when a
+  course is published, changed or taken back; embedding runs in `RetrievalIndexLoop`, never in a
+  request. Every retrieval query filters by organization (lessons have no owner: the whole company
+  may find them), and the assistant keeps only lessons of courses the caller may take. Embeddings have `RetrievalDbContext.Dimensions` numbers; changing the embedding
   model needs a migration if that changes, and a rebuild of the index either way.
-- Every write of a note goes through `NoteService` (`Features/Notes`), whatever the API style:
-  it checks limits and ownership, and removes cache entries and publishes events and messages.
-  Endpoints only turn its `NoteResult` into their protocol's answer.
-- GraphQL types bind their fields explicitly (`NoteTypes.cs`): add a field there on purpose, never
-  expose an entity wholesale. Resolvers are instance methods on internal classes wrapped by an
-  `ObjectType<T>`; errors are `GraphQLException`s with a code from `NoteErrorCodes`. List queries
-  return an `IQueryable` filtered by owner before paging. See `docs/graphql.md`.
+- Course rules (what a course needs before it is published, grading, progress, due dates) are pure
+  functions in `CourseRules` (`Training.Domain/Courses`) with unit tests; never work them out a
+  second way. Every course change and every lesson result goes through `CourseService`
+  (`Training.Application/Courses`), whatever the API style: it checks the editor role, the plan's
+  limits, the version for edit conflicts, and tells `ICourseEvents` (retrieval, required-course
+  emails). Endpoints only turn its `CourseResult` into a problem with `CourseProblems.For`.
+- A course is a Marten document in the company's own database (`MartenCourseStore`), read and
+  written whole; progress is `LessonProgress` rows (EF Core, `ITenantOwned`). Members never see a
+  quiz's answers: learner views (`LearnerCourse`) leave them out, and quizzes are graded on the server.
+- Course endpoints call `RequireCompany()` (not a personal organization) and editing endpoints
+  `RequireEditor()` (owners and admins of the company).
+- GraphQL resolvers return response records made for clients (`CourseCard`, `CourseProgress`, the
+  report rows), never documents or entities. Resolvers are instance methods on internal classes
+  wrapped by an `ObjectType<T>` (`TrainingQueryType`); errors are `GraphQLException`s with a code
+  (`EDITORS_ONLY`, `COMPANY_REQUIRED`). See `docs/graphql.md`.
 - Call other services only through a client registered with `AddOutboundClient`, naming the hosts
   it may call. Never `new HttpClient()`, and never follow redirects. See `docs/outbound-http.md`.
 - Send email by rendering a message with `EmailTemplates` (add a method for a new message) and
@@ -166,10 +185,9 @@ fits the task instead of improvising:
 - Guard admin endpoints with `.RequirePermission(Permissions.X)`, never with role names. Roles map
   to permissions in `Features/Auth/Permissions.cs`; add a permission there for a new admin action.
 - Endpoints an API key may call use a user-or-key policy (`services.AddUserOrKeyPolicy(name, scope)`,
-  see `AddNotes`) with a scope from `ApiKeyScopes`. Everything else stays user-only, so keys never
-  manage keys or reach admin endpoints.
-- Check ownership with the resource policy (`NotePolicies.Owner` is the example) and answer 404,
-  not 403, for another user's resource.
+  see `AddFiles`) with a scope from `ApiKeyScopes`. Only Ekin's file endpoints take a key; the
+  training endpoints are user-only, so keys never manage keys or reach admin or training endpoints.
+- Another company's course, or a course a member may not see (a draft), answers 404, not 403.
 - Add an integration test proving one user cannot read or change another user's data.
 - Add an integration test proving one organization cannot read or change another's data, with the
   same user in both (`TenantIsolationTests` is the example). Another organization's organization
