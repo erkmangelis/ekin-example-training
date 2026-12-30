@@ -74,6 +74,7 @@ internal static class BillingEndpoints
         ModuleDatabase.Add<BillingDbContext>(services, BillingDbContext.HistoryTable);
         services.AddSingleton<PlanCatalog>();
         services.AddScoped<Entitlements>();
+        services.AddScoped<ICountedMeter, MemberSeats>();
         // Retrying a POST could start two checkouts, so only reads are retried (the default).
         services.AddOutboundClient<StripeBilling, StripeBilling>(StripeBilling.ClientName, StripeBilling.ApiHost);
         services.AddOptions<SimulatedBillingOptions>().BindConfiguration(SimulatedBillingOptions.SectionName);
@@ -83,7 +84,6 @@ internal static class BillingEndpoints
             ? provider.GetRequiredService<SimulatedBilling>()
             : provider.GetRequiredService<StripeBilling>());
         services.AddScoped<SubscriptionSync>();
-        services.AddScoped<UsageCounters>();
         return builder;
     }
 
@@ -141,7 +141,6 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
-        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -150,7 +149,7 @@ internal static class BillingEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, billing, entitlements, plans, cancellationToken));
     }
 
     private static async Task<Results<Ok<BillingResponse>, NotFound>> GetAnyAsync(
@@ -159,7 +158,6 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
-        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -168,7 +166,7 @@ internal static class BillingEndpoints
             return TypedResults.NotFound();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, billing, entitlements, plans, cancellationToken));
     }
 
     /// <summary>
@@ -183,7 +181,6 @@ internal static class BillingEndpoints
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
-        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -226,7 +223,7 @@ internal static class BillingEndpoints
             return Changed();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, billing, entitlements, plans, cancellationToken));
     }
 
     private static async Task<Results<Ok<CheckoutResponse>, NotFound, ProblemHttpResult, ValidationProblem>> CheckoutAsync(
@@ -303,7 +300,6 @@ internal static class BillingEndpoints
         PlanCatalog plans,
         IBillingProvider provider,
         SubscriptionSync sync,
-        UsageCounters counters,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -343,7 +339,7 @@ internal static class BillingEndpoints
             return ProviderFailed();
         }
 
-        return TypedResults.Ok(await ResponseAsync(id, db, billing, entitlements, plans, counters, time, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(id, billing, entitlements, plans, cancellationToken));
     }
 
     /// <summary>
@@ -467,26 +463,16 @@ internal static class BillingEndpoints
 
     private static async Task<BillingResponse> ResponseAsync(
         Guid id,
-        AppDbContext db,
         BillingDbContext billing,
         Entitlements entitlements,
         PlanCatalog plans,
-        UsageCounters counters,
-        TimeProvider time,
         CancellationToken cancellationToken)
     {
         var subscription = await billing.Subscriptions.AsNoTracking().FirstOrDefaultAsync(item => item.OrganizationId == id, cancellationToken);
         var plan = Entitlements.EffectivePlan(subscription, plans);
-        var monthly = await entitlements.MonthlyUsageAsync(id, cancellationToken);
-        var usage = new List<UsageResponse>();
-        foreach (var meter in Meters.All)
-        {
-            // Ekin reported the seat count for every meter that is not monthly; each now has its own count.
-            usage.Add(Meters.Monthly.Contains(meter, StringComparer.Ordinal)
-                ? new UsageResponse(meter, monthly.GetValueOrDefault(meter), plan.LimitFor(meter), Monthly: true)
-                : new UsageResponse(meter, meter == Meters.Members ? await SeatsUsedAsync(db, id, time.GetUtcNow(), cancellationToken) : await counters.CountAsync(meter, id, cancellationToken), plan.LimitFor(meter), Monthly: false));
-        }
-
+        var used = await entitlements.UsageAsync(id, cancellationToken);
+        var usage = Meters.All.Select(meter => new UsageResponse(
+            meter, used.GetValueOrDefault(meter), plan.LimitFor(meter), Monthly: Meters.Monthly.Contains(meter, StringComparer.Ordinal)));
         return new BillingResponse(
             ToResponse(plan),
             subscription is null ? "active" : StatusName(subscription.Status),

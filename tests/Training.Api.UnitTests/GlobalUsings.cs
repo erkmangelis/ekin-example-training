@@ -4,6 +4,7 @@ global using Training.Api.Features.Ai;
 global using Training.Api.Features.ApiKeys;
 global using Training.Api.Features.Auth;
 global using Training.Api.Features.Billing;
+global using Training.Api.Features.Compliance;
 global using Training.Api.Features.Files;
 global using Training.Api.Features.Media;
 global using Training.Api.Infrastructure;

@@ -143,7 +143,12 @@ internal sealed partial class TenantDatabases(
         _byOrganization.TryRemove(organizationId, out _);
     }
 
-    /// <summary>Migrates every organization's database, one after another. One that fails does not stop the others.</summary>
+    /// <summary>
+    /// Migrates every organization's database, one after another. One that fails does not stop the
+    /// others. A database that is gone is never made again: an organization's database is made before
+    /// its row and dropped before its row is removed, so a listed organization without one is being
+    /// erased, and migrating would bring back an empty database nothing removes.
+    /// </summary>
     public async Task<IReadOnlyList<TenantDatabaseStatus>> MigrateAllAsync(CancellationToken cancellationToken)
     {
         foreach (var (organizationId, name) in await DedicatedAsync(cancellationToken))
@@ -151,17 +156,17 @@ internal sealed partial class TenantDatabases(
             var database = new TenantDatabase(name);
             try
             {
-                // Migrating creates a missing database. One that is gone belongs to an organization
-                // being erased (its database is made before its row), so it is not brought back.
                 if (!await ExistsAsync(database, cancellationToken))
                 {
+                    LogSkippedMissing(logger, organizationId);
                     continue;
                 }
 
                 await MigrateAsync(database, cancellationToken);
                 if (!await OrganizationExistsAsync(organizationId, cancellationToken))
                 {
-                    // Erased while this ran: the migration may have made its database again.
+                    // Erased while this ran, between the check and the migration: the migration may
+                    // have made its database again, so drop what it made.
                     await DropAsync(organizationId, database, cancellationToken);
                 }
             }
@@ -230,19 +235,18 @@ internal sealed partial class TenantDatabases(
         return results;
     }
 
-    /// <summary>Whether the server has <paramref name="database"/>, asked through the main database so nothing connects to it.</summary>
+    /// <summary>Whether the server has <paramref name="database"/>. Asking never creates it.</summary>
     public async Task<bool> ExistsAsync(TenantDatabase database, CancellationToken cancellationToken)
     {
-        if (database.Name is null)
-        {
-            return true;
-        }
+        await using var scope = scopes.CreateAsyncScope();
+        return await Open(scope.ServiceProvider, database).GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken);
+    }
 
-        await using var connection = new NpgsqlConnection(ConnectionStringFor(TenantDatabase.Main));
-        await connection.OpenAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @name", connection);
-        command.Parameters.AddWithValue("name", database.Name);
-        return await command.ExecuteScalarAsync(cancellationToken) is not null;
+    private async Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organizations.AsNoTracking()
+            .AnyAsync(organization => organization.Id == organizationId, cancellationToken);
     }
 
     /// <summary>
@@ -264,13 +268,6 @@ internal sealed partial class TenantDatabases(
         var db = services.GetRequiredService<AppDbContext>();
         db.Database.SetConnectionString(ConnectionStringFor(database));
         return db;
-    }
-
-    private async Task<bool> OrganizationExistsAsync(Guid organizationId, CancellationToken cancellationToken)
-    {
-        await using var scope = scopes.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organizations.AsNoTracking()
-            .AnyAsync(organization => organization.Id == organizationId, cancellationToken);
     }
 
     private async Task<List<(Guid OrganizationId, string Name)>> DedicatedAsync(CancellationToken cancellationToken)
@@ -315,6 +312,9 @@ internal sealed partial class TenantDatabases(
     // SQL Server's provider wraps a failed connection (a database that was just dropped, say) in an
     // InvalidOperationException that suggests retries, so look one level in as well.
     private static bool IsDatabaseError(Exception exception) => exception is DbException || exception.InnerException is DbException;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Did not migrate the database of organization {OrganizationId}: it is gone, so the organization is being erased")]
+    private static partial void LogSkippedMissing(ILogger logger, Guid organizationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Skipped database {Database}: it was dropped while the work ran")]
     private static partial void LogSkippedGone(ILogger logger, string database, Exception exception);

@@ -39,9 +39,36 @@ internal static class Meters
 
     public static readonly string[] All = [Members, Courses, VideoStorage, Questions];
 
+    /// <summary>
+    /// Meters counted per calendar month in <see cref="UsageCounter"/>. The others are counted from the
+    /// data itself, each by its own <see cref="ICountedMeter"/>.
+    /// </summary>
     public static readonly string[] Monthly = [Questions];
 }
 
+/// <summary>
+/// Counts a meter that is not monthly from the data itself (members, courses, stored bytes), for the
+/// billing page and for limit checks. Every meter outside <see cref="Meters.Monthly"/> needs one:
+/// register it with <c>services.AddScoped&lt;ICountedMeter, YourMeter&gt;()</c>.
+/// </summary>
+internal interface ICountedMeter
+{
+    /// <summary>The meter, one of <see cref="Meters.All"/>.</summary>
+    string Meter { get; }
+
+    Task<long> CountAsync(Guid organizationId, CancellationToken cancellationToken);
+}
+
+/// <summary><see cref="Meters.Members"/>: members, and invitations still open.</summary>
+internal sealed class MemberSeats(AppDbContext db, TimeProvider time) : ICountedMeter
+{
+    public string Meter => Meters.Members;
+
+    public Task<long> CountAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        BillingEndpoints.SeatsUsedAsync(db, organizationId, time.GetUtcNow(), cancellationToken);
+}
+
+/// <summary>Plans and billing, bound from the <c>Billing</c> section.</summary>
 internal sealed partial class BillingOptions
 {
     public const string SectionName = "Billing";

@@ -24,6 +24,10 @@ Marten's documents and every module context (retrieval chunks with the lesson te
 AI usage, billing) still go to the main database, shared by every company. The app moved Marten to
 each company's database by hand; the module contexts are still shared.
 
+Ekin 1.6.0 took up several of these findings; the app was then updated to it with `ek update`, the
+way a user would. What that was like is in [Updating to Ekin 1.6.0](#updating-to-ekin-160) below,
+and the findings it fixed are marked **(fixed in 1.6.0)**.
+
 ## The command and why
 
 ```bash
@@ -77,7 +81,8 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
   questions asked sit in tables shared by all companies. The app switched Marten to
   `MultiTenantedWithSingleServer`, one tenant per company database (`CompanyDocuments`); moving the
   module contexts was left out of a lab test. Ekin should either route them too or say plainly
-  which data stays shared.
+  which data stays shared. **(docs fixed in 1.6.0:** `docs/tenancy.md` now says which data stays
+  in the main database; the routing is still not built.**)**
 - **Media for a team.** Media assets belong to the uploader (`OwnerId`), so a colleague cannot play
   or replace another admin's video, and uploads are not metered against the plan. The app wrapped
   media in `CourseVideos`, checked the company and counted megabytes against `video-mb` itself.
@@ -91,7 +96,9 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
 - **Simulated payments.** Without Stripe keys checkout answers 503, so a fresh clone or a demo cannot
   try a paid plan. The app added `SimulatedBilling`. **(repeat: support desk)**
 - **Counted limits.** Entitlements only know monthly counters. "Three courses" and "500 MB of video"
-  are counts of what exists; the app counts them itself, and holds an `IDistributedLock` per company
+  are counts of what exists; the app counts them itself (since 1.6.0 through Ekin's
+  `ICountedMeter`, `CourseMeters.cs`, which also fixed the billing page showing the seat count for
+  every such meter), and holds an `IDistributedLock` per company
   so two creates at once cannot both pass. `IDistributedLock` cannot wait for a lock, only skip, so
   `CourseLimits` polls it for up to ten seconds. The video limit has no lock: two uploads at the
   same moment can both pass.
@@ -123,7 +130,7 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
   the company yet). `CompanyDocuments` now checks that the database exists
   before a session opens (`TenantDatabaseTests` reproduces it); a smaller window remains between the
   check and the session.
-- **Startup migrations bring an erased company back too.** With `Database:MigrateOnStartup`, every
+- **Startup migrations bring an erased company back too.** **(fixed in 1.6.0)** With `Database:MigrateOnStartup`, every
   instance that starts lists the companies and migrates each database, and EF Core's migrate creates
   a database that is missing. A company erased while another instance starts gets its database back,
   empty, and nothing removes it. Ekin's `TenantDatabases.MigrateAllAsync` now skips a database that
@@ -133,7 +140,7 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
   Marten opens another per tenant, so connections grow with the number of companies, not with the
   load. The test suite peaked near 240 connections on a fast machine and ran past 300 on CI. Ekin's
   docs on database tenancy say nothing about it; a real deployment needs a pooler such as PgBouncer
-  or a cap per pool.
+  or a cap per pool. **(docs fixed in 1.6.0)**
 - **Idempotency records live in the company database**, so a job must enter the company before
   `JobIdempotency.RunOnceAsync`, and a key used before entering is a different key.
 - **Audit cannot see Marten.** Course changes are documents, which `AuditableEntityInterceptor`
@@ -145,11 +152,53 @@ ek new Training --auth identity --db postgres --architecture layered --email smt
 - **Validation stops at the first level.** .NET's validation does not run a parent's
   `IValidatableObject` while a nested item has errors, so a course with a bad lesson does not also
   report "duplicate lesson". Not Ekin's code, but its docs present validation as complete.
-- **A duplicate `OutboundHttp` key** in the generated `appsettings.json`; JSON tools keep only one,
+- **A duplicate `OutboundHttp` key** **(fixed in 1.6.0)** in the generated `appsettings.json`; JSON tools keep only one,
   so a setting can vanish when the file is edited with a tool.
 - **The breached-password check calls an outside API on every account creation.** Fine for real
   sign-ups, but it slows anything that creates accounts in bulk (seeding, the demo), and with the
   host blocked it fails open after retries.
+
+## Updating to Ekin 1.6.0
+
+Done on 2026-12-30 with `ek update` and [docs/upgrading.md](https://github.com/erkmangelis/dotnet-template/blob/main/docs/upgrading.md),
+from a clean tree. `ek update` reported 9 files updated, 7 merged, 1 added (`ErasureOrderTests`) and
+8 with conflict markers. Resolving them took about an hour; the build and the 522 tests then passed.
+1.6.0 fixed two things this app had fixed itself (startup migrations that bring an erased company
+back, and the billing page's counts), so most conflicts were the app's fix against the template's.
+The two had landed on almost the same code, down to the test's name.
+
+**What was hard:**
+
+1. **The notes example comes back with every update.** The template's new tests merged without a
+   conflict into `ApiKeyTests` and `BillingTests`, and use `ApiKeyScopes.NotesRead`,
+   `Permissions.NotesReadAll` and `Meters.Notes`, which this app deleted with the rest of the notes
+   example. The build fails until they are rewritten for the app's own scopes and meters
+   (`FilesRead`, `AuditRead`, `Courses`). Taking the sample out was already the biggest job of the
+   first build; now it costs something on every update as well. **(repeat: all six, new form)**
+2. **Clean merges that duplicate.** The app had added a Dependabot rule for `dotnet-ef`; 1.6.0 adds
+   the same rule a few lines higher, and the merge kept both. Harmless here, but `ek update` called
+   the file merged, and only reading the diff shows it.
+3. **Merged docs describe the template, not the app.** The new "what stays in the main database"
+   part of `docs/tenancy.md` came in cleanly, saying Marten is conjoined and retrieval chunks hold
+   the text of notes. Neither is true here (courses are in each company's database, chunks hold
+   lessons), so it had to be rewritten by hand. Nothing flags a merged doc as wrong.
+4. **A signature change spread over five conflicts.** 1.6.0 dropped three parameters from the
+   billing page's `ResponseAsync`; the app had added two of its own to the same method, so every
+   caller conflicted. Each was the same one-line choice.
+
+**What went well:** the upgrade notes named every change that needed a look (enum names, the
+`ICountedMeter` requirement, CI's `.env`), and following them was enough. `Entitlements` failing
+loudly for a meter without an `ICountedMeter` is the right default, and the template's own test
+(`Every_meter_that_is_not_monthly_has_its_own_count`) checks the app's meters too, with no change.
+`DataDeletion`, the API key roles and the duplicate `OutboundHttp` key came in with no work.
+
+**Workarounds removed:** the app's own guard in `TenantDatabases.MigrateAllAsync` and its
+`ExistsAsync` (the template's are the same idea); `UsageCounters` and the per-meter switch in the
+billing page, now two `ICountedMeter`s (`CourseMeters.cs`); the app's `dotnet-ef` Dependabot rule;
+CI's own `EMAIL_FROM`/`SMTP_HOST` line (the template now points CI at the bundled Mailpit).
+**Kept**, because 1.6.0 does not cover them: the Marten guard in `CompanyDocuments` (Ekin's Marten
+is conjoined, so it has no such race), simulated payments and plan prices, `RequireCompany()` and
+`RequireEditor()`, `CompanyPeople`, and the lock that `CourseLimits` polls.
 
 ## What a real training product still needs that this app does not do
 
