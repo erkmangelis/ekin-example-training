@@ -54,6 +54,9 @@ internal static class CourseSetup
         services.AddScoped<IProgressDbContext>(provider => provider.GetRequiredService<AppDbContext>());
         services.AddScoped<IProgressStore, EfProgressStore>();
         services.AddScoped<ICourseLimits, CourseLimits>();
+        // The billing page's counts of the meters that are not monthly (Ekin counts members itself).
+        services.AddScoped<ICountedMeter, CourseCount>();
+        services.AddScoped<ICountedMeter, VideoStorage>();
         services.AddScoped<ICourseVideos, CourseVideos>();
         services.AddScoped<ICourseEvents, CourseEvents>();
         services.AddScoped<CourseService>();

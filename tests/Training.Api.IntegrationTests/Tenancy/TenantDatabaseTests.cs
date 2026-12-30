@@ -166,6 +166,7 @@ public sealed class TenantDatabaseTests(ApiFactory api)
         await databases.MigrateAllAsync(Token);
 
         Assert.False(await databases.ExistsAsync(database, Token));
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organizations.Where(stored => stored.Id == company).ExecuteDeleteAsync(Token);
         alice.Client.Dispose();
     }
 

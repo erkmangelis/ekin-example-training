@@ -74,7 +74,12 @@ fits the task instead of improvising:
   versioned group in `Program.cs`. Add a version only for a breaking change, and map only the
   endpoints that change to it with `MapToApiVersion`; see `docs/api.md`.
 - Endpoints return `TypedResults`. Errors are ProblemDetails (`TypedResults.Problem`), never plain strings.
-- Validate request contracts with DataAnnotations; the built-in validation runs them.
+- Validate request contracts with DataAnnotations; the built-in validation runs them, but only on
+  `public` types and JSON bodies: an `internal` record and a form (multipart) body are skipped
+  without a warning. Check those by hand, and prove with a test that a bad value answers 400.
+- App types are `internal`. Code that a library generates or finds by reflection sees only public
+  types, so request and response contracts are `public`, and services stay internal.
+  A GraphQL type without an `ObjectType<T>` wrapper must be public too; wrap internal ones.
 - Request contracts list only the fields a client may set. Never bind an entity directly.
 - Settings are typed options classes with `ValidateOnStart`. No secrets in appsettings files.
 - Use the injected `TimeProvider`, not `DateTime.Now`, so tests can control time (analyzer EK0001).
@@ -187,11 +192,15 @@ fits the task instead of improvising:
 - Endpoints an API key may call use a user-or-key policy (`services.AddUserOrKeyPolicy(name, scope)`,
   see `AddFiles`) with a scope from `ApiKeyScopes`. Only Ekin's file endpoints take a key; the
   training endpoints are user-only, so keys never manage keys or reach admin or training endpoints.
+  Shared data guarded by a permission takes keys only with `AddUserOrKeyPolicy(name, scope, permission)`,
+  which a key passes only when its owner holds the permission. Never write "the user has the
+  permission, or the key has the scope": anyone can make a key.
 - Another company's course, or a course a member may not see (a draft), answers 404, not 403.
 - Add an integration test proving one user cannot read or change another user's data.
 - Add an integration test proving one organization cannot read or change another's data, with the
   same user in both (`TenantIsolationTests` is the example). Another organization's organization
-  endpoints answer 404.
+  endpoints answer 404, and so does another organization's resource. Naming an organization the
+  caller is not a member of in `X-Organization-Id` answers 403 ("Not a member"), before any endpoint runs.
 - Support sessions (`Features/Auth/Impersonation.cs`) act as a user. Mark every endpoint that changes
   credentials, contact channels or who may get in, or that exports or deletes data, with
   `.NotWhileImpersonating()`, and never let a session start another one or change `AllowSupportAccess`.

@@ -73,6 +73,13 @@ steps, so two requests at the same moment can both pass: `CourseService` holds a
 `IDistributedLock` per company (`CourseLimits`, which retries it for up to ten seconds) around the count and the save of a new course, and the video upload
 accepts that two uploads at the same moment may both pass (see [findings.md](findings.md)).
 
+Each such meter has an `ICountedMeter` that counts it: Ekin's `MemberSeats` (`Plans.cs`) for
+`members`, and `CourseCount` and `VideoStorage` (`Features/Courses/CourseMeters.cs`) for `courses` and
+`video-mb`, each counted in the company's own database. The billing page reports usage from there,
+and asking for the usage of a meter without one fails loudly instead of showing another meter's
+number. (Before 1.6.0 Ekin showed the seat count for every meter that is not monthly, and this app
+counted the others itself.)
+
 Both 402 answers carry the reason as extensions, so a client knows what to offer:
 
 ```json

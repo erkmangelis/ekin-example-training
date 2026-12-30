@@ -87,15 +87,16 @@ jobs:
       - name: Start with docker compose
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
-          printf 'STORAGE_ACCESS_KEY=%s\nSTORAGE_SECRET_KEY=%s\n' "$(openssl rand -hex 20)" "$(openssl rand -hex 20)" >> .env
+          # The bundled storage takes access keys of up to 20 characters.
+          printf 'STORAGE_ACCESS_KEY=%s\nSTORAGE_SECRET_KEY=%s\n' "$(openssl rand -hex 10)" "$(openssl rand -hex 20)" >> .env
           echo "DATAPROTECTION_CERTIFICATE=$(bash scripts/dataprotection-certificate.sh)" >> .env
-          # compose.yaml requires these with --email smtp; the check never sends mail.
-          printf 'EMAIL_FROM=ci@example.com\nSMTP_HOST=localhost\n' >> .env
+          # Mail goes to the bundled Mailpit (the mail profile below), never out.
+          printf 'EMAIL_FROM=noreply@example.com\nSMTP_HOST=mailpit\nSMTP_PORT=1025\nSMTP_SECURITY=None\n' >> .env
           # One machine sends all the load, so the rate limit would answer most of it with 429.
           echo "RATE_LIMITING_ENABLED=false" >> .env
           # The security scan below reads the routes from the OpenAPI document.
           echo "EXPOSE_OPENAPI=true" >> .env
-          docker compose up -d --build
+          docker compose --profile mail up -d --build
       - name: Wait for /health/ready
         run: |
           for i in $(seq 1 60); do
@@ -126,7 +127,7 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose logs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: zap-report
@@ -134,4 +135,4 @@ jobs:
           if-no-files-found: ignore
       - name: Stop
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile '*' down -v
